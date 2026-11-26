@@ -84,3 +84,9 @@ This applies to EVERY executable, not just the launcher:
 - Report exactly which tests ran and which were skipped. Never equate XML parsing
   with full EPUB compliance, EPUBCheck samples with retailer certification, or
   architecture inspection with actual native execution.
+
+## Igiene disco (regola comune animali/metabolica e progetti *-dev)
+
+- Il launcher esegue all’avvio `dev-ram` e `dev-disk`; ripetili ai checkpoint significativi e prima di build o test onerosi. Se compare `AVVISO RAM` o `AVVISO DISCO`, riferisci subito a Massimo motivo e valori riportati. Un alert attivo viene mostrato anche da `/mnt/server/data/dev-hygiene/alert.txt`.
+- `$HOME/.cache` e `$HOME/.npm` sono symlink a `/mnt/server/dev-cache/<utente>/`: la cache vive sul disco grande, non in `/home`. Verifica comunque il mount di `/mnt/server` prima di scritture onerose. Gli artefatti di prova (build, dipendenze copiate, screenshot) vanno solo lì, mai altrove in `$HOME`, in `/tmp` o in `/var/tmp`.
+- La cache è a conservazione limitata: ciò che non viene toccato per 14 giorni viene rimosso in automatico dal timer giornaliero. Le evidenze che devono sopravvivere vanno dichiarate nel passaggio di consegne e copiate fuori dalla cache (repo, docs o storage autorizzato).
