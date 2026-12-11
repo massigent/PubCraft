@@ -90,3 +90,17 @@ This applies to EVERY executable, not just the launcher:
 - Il launcher esegue all’avvio `dev-ram` e `dev-disk`; ripetili ai checkpoint significativi e prima di build o test onerosi. Se compare `AVVISO RAM` o `AVVISO DISCO`, riferisci subito a Massimo motivo e valori riportati. Un alert attivo viene mostrato anche da `/mnt/server/data/dev-hygiene/alert.txt`.
 - `$HOME/.cache` e `$HOME/.npm` sono symlink a `/mnt/server/dev-cache/<utente>/`: la cache vive sul disco grande, non in `/home`. Verifica comunque il mount di `/mnt/server` prima di scritture onerose. Gli artefatti di prova (build, dipendenze copiate, screenshot) vanno solo lì, mai altrove in `$HOME`, in `/tmp` o in `/var/tmp`.
 - La cache è a conservazione limitata: ciò che non viene toccato per 14 giorni viene rimosso in automatico dal timer giornaliero. Le evidenze che devono sopravvivere vanno dichiarate nel passaggio di consegne e copiate fuori dalla cache (repo, docs o storage autorizzato).
+
+## Delega del codice
+Ruoli: l'agente principale (Claude) dirige e supervisiona (piano, criteri di accettazione, verifica, correzioni); il lavoro pratico di codice può essere delegato a subagenti o a un modello operativo esterno. Nessun modello è predefinito e le scelte cambiano nel tempo.
+- **All'inizio di ogni nuova sessione, prima di qualsiasi lavoro, chiedere all'utente (una sola domanda):**
+  1. quale Claude tiene il controllo del progetto in questa sessione (Opus o Sonnet);
+  2. se usare subagenti e quali;
+  3. quale modello usano i subagenti;
+  4. quale modello operativo esegue i task pratici di codice (es. via `pi`, o i subagenti stessi, o nessuno).
+  Non assumere le scelte della sessione precedente e non usare alcun modello come default (Muse Ember compreso: solo se l'utente lo sceglie).
+- Per un modello via `pi`: `~/.pi/agent/bin/pi -p --approve --model <provider/modello> --thinking <livello> --session-id <progetto>-<lavoro> -- "<compito>"`. Se l'ID modello non è valido il lancio può fallire in silenzio: controllare l'elenco dei modelli prima. Per subagenti Claude usare lo strumento Agent col modello scelto.
+- Scrivere il compito (obiettivo, criteri di accettazione, file coinvolti, vincoli di questo file) in un file nello scratchpad e passarlo al delegato; lanciare in background (`nohup ... &`) e controllare l'esito dal file di output.
+- Dopo il lancio verificare che il processo giri e che i file cambino; se esce senza modifiche, leggere l'output, correggere e rilanciare.
+- A fine lavoro l'agente principale esegue direttamente la verifica: `make check` (e `cd tests && npm test` se tocca la parte browser), e controlla il diff. Se non va, rimanda al delegato con lo stesso `--session-id`.
+- Riferire all'utente solo l'esito finale.
