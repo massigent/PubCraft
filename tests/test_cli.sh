@@ -682,7 +682,8 @@ grep -q '<h2>Contents</h2>' "$TMP_DIR/v16/nav.xhtml" || { echo "FALLITO: titolo 
 grep -q 'href="nav.xhtml">Contents</a>' "$TMP_DIR/v16/nav.xhtml" || { echo "FALLITO: landmark indice non localizzato nella nav EPUB." >&2; exit 1; }
 if grep -q '>Indice<' "$TMP_DIR/v16/nav.xhtml"; then echo "FALLITO: nav EPUB ancora in italiano per un libro en." >&2; exit 1; fi
 # fallback: lingua non in tabella -> italiano
-sed -i 's/language: "en"/language: "pt"/' "$TMP_DIR/v16/book.yaml"
+# Portable in-place edit (BSD/macOS sed has no GNU-style `sed -i`).
+sed 's/language: "en"/language: "pt"/' "$TMP_DIR/v16/book.yaml" > "$TMP_DIR/v16/book.yaml.tmp" && mv "$TMP_DIR/v16/book.yaml.tmp" "$TMP_DIR/v16/book.yaml"
 "$BIN" build-print "$TMP_DIR/v16" "$TMP_DIR/v16/out-fallback" --trim 6x9 --pages 100 >/dev/null 2>&1
 grep -q '<h2>Indice</h2>' "$TMP_DIR/v16/out-fallback/print.html" || { echo "FALLITO: fallback italiano assente per lingua non in tabella." >&2; exit 1; }
 grep -q 'Tutti i diritti riservati\.' "$TMP_DIR/v16/out-fallback/print.html" || { echo "FALLITO: fallback diritti in italiano assente." >&2; exit 1; }
@@ -706,7 +707,7 @@ printf 'Testo del capitolo.\n' > "$TMP_DIR/v17/c1.md"
 "$BIN" build-print "$TMP_DIR/v17" "$TMP_DIR/v17/out" --trim 6x9 --pages 100 >/dev/null
 "$BIN" build "$TMP_DIR/v17" "$TMP_DIR/v17/out.epub" >/dev/null
 # stampa: h2 e voce d'indice con resa inline, niente asterischi
-if grep -q '\*Il\*\|\*\*forte\*\*' "$TMP_DIR/v17/out/print.html"; then
+if grep -q -e '\*Il\*' -e '\*\*forte\*\*' "$TMP_DIR/v17/out/print.html"; then
     echo "FALLITO: asterischi residui nel titolo di capitolo in stampa." >&2; exit 1
 fi
 grep -q '<h2>Capitolo 1: <em>Il</em> titolo <strong>forte</strong></h2>' "$TMP_DIR/v17/out/print.html" \
@@ -725,7 +726,7 @@ printf '%s' "$EPUB17_NAV" | grep -q 'href="chap001.xhtml">Capitolo 1: <em>Il</em
 EPUB17_NCX=$(unzip -p "$TMP_DIR/v17/out.epub" OEBPS/toc.ncx)
 printf '%s' "$EPUB17_NCX" | grep -q '<text>Capitolo 1: Il titolo forte</text>' \
     || { echo "FALLITO: voce NCX non in testo puro." >&2; exit 1; }
-if printf '%s' "$EPUB17_NCX" | grep -q '<em>\|<strong>|\*'; then
+if printf '%s' "$EPUB17_NCX" | grep -q -e '<em>' -e '<strong>' -e '\*Il\*' -e '\*\*forte\*\*'; then
     echo "FALLITO: NCX contiene tag Markdown o asterischi." >&2; exit 1
 fi
 # il titolo del LIBRO resta com'e': asterischi letterali in dc:title
