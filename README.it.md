@@ -68,7 +68,13 @@ Consulta [note alfa 7](RELEASE_NOTES_1.0.0-alpha.7.md), [note alfa 6](RELEASE_NO
     pagenumbers: false   # numeri di pagina nell'indice di stampa (default: true)
   ```
 
-  I booleani accettano `true/false`, `yes/no`, `on/off` e `1/0`; un valore vuoto, `~` o `null` lascia il default, un valore non valido è un errore esplicito sia in GUI sia in CLI. Le voci dell'indice rendono corsivo e grassetto in HTML, stampa e navigazione EPUB (i link restano testo, senza link annidati) e testo puro in `toc.ncx`.
+  I booleani accettano `true/false`, `yes/no`, `on/off` e `1/0`; un valore vuoto, `~` o `null` lascia il default, un valore non valido è un errore esplicito sia in GUI sia in CLI.
+
+  In stampa, `chapterstart: right` fa iniziare i capitoli principali su pagina dispari (recto), inserendo pagine bianche senza numero quando serve; il default è `any` (i capitoli iniziano su qualsiasi pagina, come prima). Un valore non valido è un errore esplicito sia in GUI sia in CLI:
+
+  ```yaml
+  chapterstart: right   # right = pagina dispari (recto); any = qualsiasi pagina (default)
+  ``` Le voci dell'indice rendono corsivo e grassetto in HTML, stampa e navigazione EPUB (i link restano testo, senza link annidati) e testo puro in `toc.ncx`.
 
   I valori di `type:` sono stringhe di tipo di sezione: `chapter`, `dedication`, `epigraph`, `copyright`, `colophon` (alias di `copyright`), `about-author`, `acknowledgments`, `prologue`, `epilogue`, `preface`. La stessa tabella di politica governa tutti e tre gli indici: in stampa dedication, epigraph e copyright/colophon sono frontmatter e restano fuori dall'indice, mentre compaiono in nav.xhtml e toc.ncx dell'EPUB. I sottocapi sono opt-in (`toc.subheads`, default falso). Un tipo sconosciuto produce un avviso e viene impaginato come capitolo normale; il valore in `book.yaml` non viene mai riscritto.
 

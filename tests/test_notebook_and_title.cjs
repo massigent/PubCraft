@@ -391,6 +391,55 @@ chapters:
     assert(copyDisk.includes('MODIFICA_LOCALE'), 'La copia deve contenere le modifiche locali');
     console.log('  ✔ Conflitto 409 intercettato e recupero con "Salva come copia" verificato!');
 
+    console.log('[Test 6f] Nota eliminata non ricreata da un autosave in volo...');
+    await page.evaluate(() => openNotebookDrawer());
+    await wait(200);
+    const deletedFile6f = await page.evaluate(() => currentNoteFile);
+    assert(deletedFile6f, 'deve esserci una nota corrente da eliminare');
+    // Intercetta il prossimo POST /api/note (autosave) e tienilo in volo.
+    await page.evaluate(() => {
+      window._origApi6f = window.api;
+      window._noteSaveHeld6f = false;
+      window._releaseNoteSave6f = null;
+      window.api = async (path, opts) => {
+        if (path === '/api/note' && opts && opts.method === 'POST' && !window._noteSaveHeld6f) {
+          window._noteSaveHeld6f = true;
+          await new Promise(res => { window._releaseNoteSave6f = res; });
+        }
+        return window._origApi6f(path, opts);
+      };
+    });
+    await page.focus('#noteContentInput');
+    await page.type('#noteContentInput', ' TESTO_AUTOSAVE_TARDIVO_6F');
+    let held6f = false;
+    for (let i = 0; i < 40; i++) {
+      held6f = await page.evaluate(() => Boolean(window._noteSaveHeld6f));
+      if (held6f) break;
+      await wait(100);
+    }
+    assert(held6f, 'il salvataggio automatico deve essere in volo (trattenuto)');
+    // Elimina la nota con il pulsante reale della modale.
+    await page.$eval('#btnDeleteNote', el => el.click());
+    await wait(200);
+    await page.evaluate(() => {
+      const btns = Array.from(document.querySelectorAll('#modalActions button'));
+      const b = btns.find(x => x.textContent.includes('Delete') || x.textContent.includes('Elimina'));
+      if (b) b.click();
+    });
+    await wait(600);
+    assert(!fs.existsSync(path.join(notesDir, deletedFile6f)), 'la nota deve essere eliminata dal disco');
+    // Rilascia l'autosave trattenuto: arriva dopo la cancellazione.
+    await page.evaluate(() => { if (window._releaseNoteSave6f) window._releaseNoteSave6f(); });
+    await wait(800);
+    await page.evaluate(() => {
+      window.api = window._origApi6f;
+      delete window._origApi6f;
+    });
+    assert(!fs.existsSync(path.join(notesDir, deletedFile6f)), 'la nota eliminata NON deve essere ricreata dall autosave tardivo');
+    const currentAfter6f = await page.evaluate(() => currentNoteFile);
+    assert.notStrictEqual(currentAfter6f, deletedFile6f, 'la nota eliminata non deve tornare come corrente');
+    console.log('  \u2714 Nota eliminata ricreata dall autosave in volo: file assente e nessuna nota corrente resuscitata.');
+
     console.log('[Test 6] Verifica salvataggio nota alla chiusura del libro (A01)...');
     await page.evaluate(() => openNotebookDrawer());
     await wait(200);

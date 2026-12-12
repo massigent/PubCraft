@@ -268,6 +268,18 @@ static int check_localized_strings(void) {
     CHECK(localized_strings_for("es") && !strcmp(localized_strings_for("es")->toc_title, "Índice"), "es: titolo indice");
     CHECK(localized_strings_for("ar") && !strcmp(localized_strings_for("ar")->toc_title, "المحتويات"), "ar: titolo indice");
     CHECK(localized_strings_for("ja") && !strcmp(localized_strings_for("ja")->toc_title, "目次"), "ja: titolo indice");
+    /* etichette landmark della nav EPUB, per le stesse 7 lingue */
+    CHECK(it && !strcmp(it->landmarks_title, "Informazioni") && !strcmp(it->begin_label, "Inizio"), "it: landmark");
+    CHECK(en && !strcmp(en->landmarks_title, "Information") && !strcmp(en->begin_label, "Start"), "en: landmark");
+    CHECK(localized_strings_for("fr") && !strcmp(localized_strings_for("fr")->landmarks_title, "Informations") && !strcmp(localized_strings_for("fr")->begin_label, "Début"), "fr: landmark");
+    CHECK(localized_strings_for("de") && !strcmp(localized_strings_for("de")->landmarks_title, "Informationen") && !strcmp(localized_strings_for("de")->begin_label, "Beginn"), "de: landmark");
+    CHECK(localized_strings_for("es") && !strcmp(localized_strings_for("es")->landmarks_title, "Información") && !strcmp(localized_strings_for("es")->begin_label, "Inicio"), "es: landmark");
+    CHECK(localized_strings_for("ar") && !strcmp(localized_strings_for("ar")->landmarks_title, "معلومات") && !strcmp(localized_strings_for("ar")->begin_label, "البداية"), "ar: landmark");
+    CHECK(localized_strings_for("ja") && !strcmp(localized_strings_for("ja")->landmarks_title, "情報") && !strcmp(localized_strings_for("ja")->begin_label, "開始"), "ja: landmark");
+    /* tipi di frontmatter iniziale in stampa e limite KDP */
+    CHECK(type_is_print_frontmatter("copyright") && type_is_print_frontmatter("colophon") && type_is_print_frontmatter("dedication") && type_is_print_frontmatter("epigraph"), "frontmatter iniziale atteso");
+    CHECK(!type_is_print_frontmatter("chapter") && !type_is_print_frontmatter(NULL), "capitolo normale non e' frontmatter iniziale");
+    CHECK(!kdp_page_limit_exceeded(828) && kdp_page_limit_exceeded(829), "soglia KDP 828");
     /* fallback: lingua assente o non in tabella -> italiano */
     CHECK(localized_strings_for(NULL) == it, "fallback NULL atteso italiano");
     CHECK(localized_strings_for("") == it, "fallback vuoto atteso italiano");

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -190,5 +191,67 @@ func TestForgetChapterRequiresMatchingVaultHeader(t *testing.T) {
 	loaded := loadBook()
 	if loaded == nil || len(loaded.Chapters) != 1 || loaded.Chapters[0].File != "01-esiste.md" {
 		t.Fatalf("voce mancante non rimossa come atteso: %+v", loaded)
+	}
+}
+
+// Un salvataggio versionato (aggiornamento) arrivato DOPO la cancellazione
+// della nota deve essere rifiutato e non deve ricreare il file; la
+// creazione esplicita di una nota nuova continua a funzionare.
+func TestNoteVersionedSaveAfterDeleteRejected(t *testing.T) {
+	tmp := t.TempDir()
+	vault := filepath.Join(tmp, "progetto")
+	if err := os.MkdirAll(vault, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	setVault(vault)
+	handler := notesGuardHandler()
+	type noteResp struct {
+		OK      bool   `json:"ok"`
+		File    string `json:"file"`
+		Version string `json:"version"`
+	}
+	save := func(body string) (int, noteResp) {
+		w := notesGuardRequest(handler, "POST", "/api/note", body, vault)
+		var resp noteResp
+		_ = json.Unmarshal(w.Body.Bytes(), &resp)
+		return w.Code, resp
+	}
+	// Creazione esplicita: file vuoto, senza versione (flusso del client).
+	code, created := save(`{"file":"","title":"Nota Da Eliminare","content":"primo testo"}`)
+	if code != http.StatusOK || created.File == "" || created.Version == "" {
+		t.Fatalf("creazione nota: atteso 200 con file/versione, ottenuto %d %+v", code, created)
+	}
+	notePath := filepath.Join(vault, "notes", created.File)
+	if !fileExists(notePath) {
+		t.Fatalf("nota creata non presente su disco: %s", notePath)
+	}
+	// Aggiornamento versionato della nota esistente: ok.
+	code, updated := save(`{"file":"` + created.File + `","title":"Nota Da Eliminare","content":"testo aggiornato","base_version":"` + created.Version + `"}`)
+	if code != http.StatusOK {
+		t.Fatalf("aggiornamento versionato: atteso 200, ottenuto %d", code)
+	}
+	// Cancellazione.
+	w := notesGuardRequest(handler, "POST", "/api/delnote", `{"file":"`+created.File+`"}`, vault)
+	if w.Code != http.StatusOK {
+		t.Fatalf("cancellazione: atteso 200, ottenuto %d (%s)", w.Code, w.Body.String())
+	}
+	if fileExists(notePath) {
+		t.Fatal("nota non cancellata")
+	}
+	// Autosave tardivo e versionato: rifiutato (404) e file NON ricreato.
+	code, _ = save(`{"file":"` + created.File + `","title":"Nota Da Eliminare","content":"autosave tardivo","base_version":"` + updated.Version + `"}`)
+	if code != http.StatusNotFound {
+		t.Fatalf("salvataggio versionato dopo cancellazione: atteso 404, ottenuto %d", code)
+	}
+	if fileExists(notePath) {
+		t.Fatal("la nota eliminata e' stata ricreata dal salvataggio tardivo")
+	}
+	// La creazione esplicita di una nota nuova continua a funzionare.
+	code, created2 := save(`{"file":"","title":"Nota Nuova","content":"altro testo"}`)
+	if code != http.StatusOK || created2.File == "" {
+		t.Fatalf("creazione dopo cancellazione: atteso 200, ottenuto %d", code)
+	}
+	if !fileExists(filepath.Join(vault, "notes", created2.File)) {
+		t.Fatal("nuova nota non presente su disco")
 	}
 }

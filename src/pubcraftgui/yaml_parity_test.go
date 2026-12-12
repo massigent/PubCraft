@@ -449,3 +449,142 @@ func TestTocBooleanParityGoAndC(t *testing.T) {
 		})
 	}
 }
+
+// TestBleedBooleanParityGoAndC verifica che `bleed:` abbia la stessa
+// semantica in GUI e CLI: true/false, yes/no, on/off, 1/0; vuoto, ~ o null
+// = default false; altro = errore esplicito in entrambe.
+func TestBleedBooleanParityGoAndC(t *testing.T) {
+	cBin := "../../build/pubcraft"
+	if _, err := os.Stat(cBin); err != nil {
+		t.Skipf("binario C non trovato in %s: compila prima con make", cBin)
+	}
+	cases := []struct {
+		name    string
+		value   string
+		want    bool
+		wantErr bool
+	}{
+		{"on", "on", true, false},
+		{"off", "off", false, false},
+		{"yes-no", "yes", true, false},
+		{"no", "no", false, false},
+		{"true", "true", true, false},
+		{"false", "false", false, false},
+		{"one", "1", true, false},
+		{"zero", "0", false, false},
+		{"uppercase", "ON", true, false},
+		{"null", "null", false, false},
+		{"tilde", "~", false, false},
+		{"empty", "", false, false},
+		{"invalid", "forse", false, true},
+		{"invalid-number", "2", false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			yaml := "title: Parity\nauthor: A\nlanguage: it\nbleed: " + tc.value + "\nchapters:\n- file: 01.md\n  id: c1\n  title: Uno\n"
+			if err := os.WriteFile(filepath.Join(dir, "book.yaml"), []byte(yaml), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "01.md"), []byte("Testo.\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			goBook, goErr := decodeBookYAML([]byte(yaml))
+			out, cErr := exec.Command(cBin, "info", dir).CombinedOutput()
+			if tc.wantErr {
+				if goErr == nil {
+					t.Fatalf("Go ha accettato bleed: %s", tc.value)
+				}
+				if cErr == nil {
+					t.Fatalf("CLI ha accettato bleed: %s:\n%s", tc.value, out)
+				}
+				return
+			}
+			if goErr != nil {
+				t.Fatalf("Go ha rifiutato bleed: %s: %v", tc.value, goErr)
+			}
+			if cErr != nil {
+				t.Fatalf("CLI ha rifiutato bleed: %s: %v\n%s", tc.value, cErr, out)
+			}
+			if goBook.Bleed != tc.want {
+				t.Fatalf("Go bleed=%t, atteso %t", goBook.Bleed, tc.want)
+			}
+			cBleed := false
+			for _, l := range strings.Split(string(out), "\n") {
+				if strings.HasPrefix(strings.TrimSpace(l), "bleed:") {
+					cBleed = strings.Contains(l, "true")
+				}
+			}
+			if cBleed != tc.want {
+				t.Fatalf("CLI bleed=%t, atteso %t:\n%s", cBleed, tc.want, out)
+			}
+		})
+	}
+}
+
+// TestChapterStartParityGoAndC verifica che `chapterstart:` (right/any)
+// abbia la stessa semantica in GUI e CLI, con errore esplicito per valori
+// non validi. Vuoto, ~ o null = default any.
+func TestChapterStartParityGoAndC(t *testing.T) {
+	cBin := "../../build/pubcraft"
+	if _, err := os.Stat(cBin); err != nil {
+		t.Skipf("binario C non trovato in %s: compila prima con make", cBin)
+	}
+	cases := []struct {
+		name    string
+		value   string
+		want    string // valore effettivo lato Go: "", "any" o "right"
+		isRight bool
+		wantErr bool
+	}{
+		{"right", "right", "right", true, false},
+		{"any", "any", "any", false, false},
+		{"uppercase", "RIGHT", "right", true, false},
+		{"null", "null", "", false, false},
+		{"tilde", "~", "", false, false},
+		{"empty", "", "", false, false},
+		{"absent", "", "", false, false},
+		{"invalid-left", "left", "", false, true},
+		{"invalid-word", "dispari", "", false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			line := ""
+			if tc.name != "absent" {
+				line = "chapterstart: " + tc.value + "\n"
+			}
+			yaml := "title: Parity\nauthor: A\nlanguage: it\n" + line + "chapters:\n- file: 01.md\n  id: c1\n  title: Uno\n"
+			if err := os.WriteFile(filepath.Join(dir, "book.yaml"), []byte(yaml), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "01.md"), []byte("Testo.\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			goBook, goErr := decodeBookYAML([]byte(yaml))
+			out, cErr := exec.Command(cBin, "info", dir).CombinedOutput()
+			if tc.wantErr {
+				if goErr == nil {
+					t.Fatalf("Go ha accettato chapterstart: %s", tc.value)
+				}
+				if cErr == nil {
+					t.Fatalf("CLI ha accettato chapterstart: %s:\n%s", tc.value, out)
+				}
+				return
+			}
+			if goErr != nil {
+				t.Fatalf("Go ha rifiutato chapterstart: %s: %v", tc.value, goErr)
+			}
+			if cErr != nil {
+				t.Fatalf("CLI ha rifiutato chapterstart: %s: %v\n%s", tc.value, cErr, out)
+			}
+			if goBook.ChapterStart != tc.want {
+				t.Fatalf("Go chapterstart=%q, atteso %q", goBook.ChapterStart, tc.want)
+			}
+			cRight := strings.Contains(string(out), "chapterstart: right")
+			if cRight != tc.isRight {
+				t.Fatalf("CLI chapterstart_right=%t, atteso %t:\n%s", cRight, tc.isRight, out)
+			}
+		})
+	}
+}

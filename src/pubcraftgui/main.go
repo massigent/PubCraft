@@ -56,23 +56,26 @@ type Chapter struct {
 }
 
 type Book struct {
-	Title       string            `json:"title"`
-	Author      string            `json:"author"`
-	Language    string            `json:"language"`
-	UUID        string            `json:"uuid"`
-	Cover       string            `json:"cover,omitempty"`
-	Style       string            `json:"style"`
-	Opening     string            `json:"opening"`
-	Font        string            `json:"font"`
-	SceneBreak  string            `json:"scenebreak"`
-	Trim        string            `json:"trim,omitempty"`
-	Pages       int               `json:"pages,omitempty"`
-	Bleed       bool              `json:"bleed,omitempty"`
-	TotalWords  int               `json:"total_words,omitempty"`
-	TOC         *TocConfig        `json:"toc,omitempty"`
-	Chapters    []Chapter         `json:"chapters"`
-	ExtraFields map[string]string `json:"extra_fields,omitempty"`
-	extraRaw    map[string]string `json:"-"`
+	Title      string `json:"title"`
+	Author     string `json:"author"`
+	Language   string `json:"language"`
+	UUID       string `json:"uuid"`
+	Cover      string `json:"cover,omitempty"`
+	Style      string `json:"style"`
+	Opening    string `json:"opening"`
+	Font       string `json:"font"`
+	SceneBreak string `json:"scenebreak"`
+	Trim       string `json:"trim,omitempty"`
+	Pages      int    `json:"pages,omitempty"`
+	Bleed      bool   `json:"bleed,omitempty"`
+	// ChapterStart: "" (default, come "any") oppure "right": in stampa i
+	// capitoli principali iniziano su pagina dispari (recto).
+	ChapterStart string            `json:"chapterstart,omitempty"`
+	TotalWords   int               `json:"total_words,omitempty"`
+	TOC          *TocConfig        `json:"toc,omitempty"`
+	Chapters     []Chapter         `json:"chapters"`
+	ExtraFields  map[string]string `json:"extra_fields,omitempty"`
+	extraRaw     map[string]string `json:"-"`
 	// Warnings raccoglie gli avvisi non bloccanti emersi leggendo book.yaml
 	// (tipi di sezione sconosciuti, opzioni toc ignorate). Non fa parte del
 	// contratto JSON: è memoria di lavoro della richiesta.
@@ -452,7 +455,7 @@ func capitalizeFirst(s string) string {
 
 func isKnownField(k string) bool {
 	switch k {
-	case "title", "author", "language", "style", "opening", "font", "scenebreak", "trim", "pages", "bleed", "uuid", "cover", "chapters", "toc":
+	case "title", "author", "language", "style", "opening", "font", "scenebreak", "trim", "pages", "bleed", "chapterstart", "uuid", "cover", "chapters", "toc":
 		return true
 	default:
 		return false
@@ -652,6 +655,9 @@ func writeBookYAMLAtLocked(p string, b *Book) error {
 	}
 	if b.Bleed {
 		fmt.Fprintf(&s, "bleed: true\n")
+	}
+	if b.ChapterStart != "" {
+		fmt.Fprintf(&s, "chapterstart: %s\n", b.ChapterStart)
 	}
 	if b.UUID != "" {
 		fmt.Fprintf(&s, "uuid: %s\n", yamlScalar(b.UUID))
@@ -3178,6 +3184,39 @@ func apiSave(w http.ResponseWriter, r *http.Request) {
 
 var reservedFiles = map[string]bool{"book.md": true, "book.markdown": true}
 
+// copyrightTexts sono i testi della pagina di copyright creata da
+// apiNewChapter, per lingua del libro (parte base del codice, come
+// LOCALIZED_STRINGS nella CLI). Lingua assente: ripiego sull'italiano.
+type copyrightTexts struct {
+	by       string // prefisso prima del nome dell'autore ("di", "by", ...)
+	author   string // nome usato quando il libro non dichiara un autore
+	rights   string
+	noRepro  string
+	firstEd  string
+	composed string
+}
+
+var copyrightTextsByLang = map[string]copyrightTexts{
+	"it": {"di ", "l'autore", "Tutti i diritti riservati.", "Nessuna parte di questa pubblicazione può essere riprodotta, memorizzata o trasmessa in alcuna forma o con alcun mezzo senza il preventivo consenso scritto dell'editore.", "Prima edizione", "Composto e impaginato con PubCraft."},
+	"en": {"by ", "the author", "All rights reserved.", "No part of this publication may be reproduced, stored, or transmitted in any form or by any means without the prior written consent of the publisher.", "First edition", "Typeset with PubCraft."},
+	"fr": {"par ", "l'auteur", "Tous droits réservés.", "Aucune partie de cette publication ne peut être reproduite, stockée ou transmise sous quelque forme ou par quelque moyen que ce soit sans le consentement écrit préalable de l'éditeur.", "Première édition", "Composé et mis en page avec PubCraft."},
+	"de": {"von ", "der Autor", "Alle Rechte vorbehalten.", "Kein Teil dieser Veröffentlichung darf ohne vorherige schriftliche Zustimmung des Herausgebers in irgendeiner Form oder mit irgendwelchen Mitteln reproduziert, gespeichert oder übertragen werden.", "Erste Auflage", "Mit PubCraft gesetzt und gestaltet."},
+	"es": {"de ", "el autor", "Todos los derechos reservados.", "Ninguna parte de esta publicación puede reproducirse, almacenarse ni transmitirse en ninguna forma ni por ningún medio sin el consentimiento previo por escrito del editor.", "Primera edición", "Compuesto y maquetado con PubCraft."},
+	"ar": {"بقلم ", "المؤلف", "جميع الحقوق محفوظة.", "لا يجوز إعادة إنتاج أي جزء من هذا المنشور أو تخزينه أو نقله بأي شكل أو بأي وسيلة دون إذن كتابي مسبق من الناشر.", "الطبعة الأولى", "تم إعداد هذا الكتاب وتنسيقه باستخدام PubCraft."},
+	"ja": {"著者：", "著者", "無断転載を禁じます。", "この出版物の一部または全部を、発行者の書面による事前の同意なしに、いかなる形式でも、いかなる手段によっても複製、保存、送信することはできません。", "初版", "PubCraft で組み版されました。"},
+}
+
+func copyrightTextsFor(language string) copyrightTexts {
+	base := strings.ToLower(language)
+	if i := strings.IndexByte(base, '-'); i >= 0 {
+		base = base[:i]
+	}
+	if t, ok := copyrightTextsByLang[base]; ok {
+		return t
+	}
+	return copyrightTextsByLang["it"]
+}
+
 func apiNewChapter(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Title    string `json:"title"`
@@ -3228,9 +3267,10 @@ func apiNewChapter(w http.ResponseWriter, r *http.Request) {
 			file = fmt.Sprintf("00-colophon-%d.md", i+2)
 		}
 		year := time.Now().Year()
+		ct := copyrightTextsFor(b.Language)
 		author := b.Author
 		if author == "" {
-			author = "Tutti i diritti riservati"
+			author = ct.author
 		}
 		bookTitle := b.Title
 		if bookTitle == "" {
@@ -3245,18 +3285,18 @@ type: copyright
 <div class="colophon">
 
 **%s**  
-di %s
+%s%s
 
-© %d %s. Tutti i diritti riservati.
+© %d %s. %s
 
-Nessuna parte di questa pubblicazione può essere riprodotta, memorizzata o trasmessa in alcuna forma o con alcun mezzo senza il preventivo consenso scritto dell'editore.
+%s
 
-Prima edizione: %d  
+%s: %d  
 ISBN: 978-0-000000-0-0  
-Composto e impaginato con PubCraft.
+%s
 
 </div>
-`, id, frontmatterTitle, summaryLine, bookTitle, author, year, author, year)
+`, id, frontmatterTitle, summaryLine, bookTitle, ct.by, author, year, author, ct.rights, ct.noRepro, ct.firstEd, year, ct.composed)
 	case "dedication":
 		file = "00-dedica.md"
 		for i := 0; fileExists(filepath.Join(vDir, file)); i++ {
@@ -5542,6 +5582,34 @@ func apiSetOpening(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true, "book": b})
 }
 
+func apiSetChapterStart(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ChapterStart string `json:"chapterstart"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonErr(w, 400, "Richiesta non valida")
+		return
+	}
+	switch req.ChapterStart {
+	case "", "any", "right":
+		// ok: "" e "any" sono il default (capitoli su qualsiasi pagina)
+	default:
+		jsonErr(w, 400, "chapterstart non valido: "+req.ChapterStart+" (atteso right oppure any)")
+		return
+	}
+	b := loadBook()
+	if b == nil {
+		jsonErr(w, 400, "Nessun libro aperto")
+		return
+	}
+	b.ChapterStart = req.ChapterStart
+	if err := writeBookYAML(b); err != nil {
+		jsonErr(w, 500, "Aggiornamento book.yaml fallito: "+err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "book": b})
+}
+
 func apiSetTitle(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Title string `json:"title"`
@@ -5934,6 +6002,15 @@ func apiSaveNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Creazione e aggiornamento sono distinti: un salvataggio versionato
+	// (aggiornamento di una nota esistente, es. un autosave partito prima
+	// della cancellazione) per un file che non esiste più viene rifiutato
+	// invece di ricreare il file. La creazione esplicita (file vuoto o
+	// senza versione, come fa il client per le note nuove) resta valida.
+	if !isNew && strings.TrimSpace(req.BaseVersion) != "" && !fileExists(filePath) {
+		jsonErrWithDiag(w, http.StatusNotFound, "La nota non esiste più: il salvataggio è stato rifiutato per non ricrearla", "note", "NOTE_NOT_FOUND", "apiSaveNote")
+		return
+	}
 	// Controllo conflitti di concorrenza se il file esiste già. Come per i
 	// capitoli, la versione di partenza è obbligatoria: senza, una seconda
 	// scheda o un editor esterno verrebbero sovrascritti in silenzio.
@@ -6584,6 +6661,7 @@ func main() {
 	mux.HandleFunc("/api/importdocx", apiImportDocx)
 	mux.HandleFunc("/api/import-manuscript", apiImportManuscript)
 	mux.HandleFunc("/api/setopening", apiSetOpening)
+	mux.HandleFunc("/api/setchapterstart", apiSetChapterStart)
 	mux.HandleFunc("/api/uploadimage", apiUploadImage)
 	mux.HandleFunc("/api/recents", apiRecents)
 	mux.HandleFunc("/api/recents/remove", apiRemoveRecent)
@@ -6783,7 +6861,7 @@ func securityMiddleware(next http.Handler) http.Handler {
 		mutatingPrefixes := []string{
 			"/api/save", "/api/newproject", "/api/openat", "/api/mkdir",
 			"/api/import", "/api/addcover", "/api/delcover", "/api/useasepubcover",
-			"/api/setstyle", "/api/setfont", "/api/setscenebreak", "/api/setopening",
+			"/api/setstyle", "/api/setfont", "/api/setscenebreak", "/api/setopening", "/api/setchapterstart",
 			"/api/importdocx", "/api/import-manuscript", "/api/newchapter", "/api/reorder", "/api/deletechapter",
 			"/api/forget-chapter",
 			"/api/settitle", "/api/setchaptertitle", "/api/note", "/api/delnote", "/api/note-to-chapter",

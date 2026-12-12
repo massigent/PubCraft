@@ -47,6 +47,12 @@ let dirty = false, saveTimer = null;
 let saveRevision = 0, lastSavedRevision = 0;
 let saveQueue = Promise.resolve();
 let savePromise = null;
+// Generazione dei salvataggi capitolo e conflitto pendente: risolvere un
+// conflitto (ricarica o salva come copia) incrementa la generazione, cosi'
+// i salvataggi in coda/in volo per la versione in conflitto non ritentano
+// la stessa scrittura destinata a fallire (vedi handleChapterConflict).
+let chapterSaveGeneration = 0;
+let chapterConflictPending = null; // {file, vault, content, gen}
 let chapterNavId = 0;
 let isLoadingChapter = false;
 let fileVersion = "";
@@ -114,7 +120,7 @@ function formatMarkdownForBook(raw) {
 const projectMutationPaths = new Set([
   "/api/newchapter", "/api/deletechapter", "/api/reorder", "/api/setstyle",
   "/api/forget-chapter",
-  "/api/setfont", "/api/setopening", "/api/setscenebreak", "/api/addcover",
+  "/api/setfont", "/api/setopening", "/api/setchapterstart", "/api/setscenebreak", "/api/addcover",
   "/api/delcover", "/api/useasepubcover", "/api/uploadimage",
   "/api/settitle", "/api/setchaptertitle", "/api/note-to-chapter",
 ]);
@@ -280,6 +286,16 @@ const I18N = {
     "save_saved": "Saved ",
     "save_error": "Save error",
     "conflict_detected": "Conflict detected",
+    "chapter_conflict_title": "Chapter conflict",
+    "chapter_conflict_desc": "Chapter \"{file}\" was changed outside this tab (or no longer exists on disk). Your local draft is preserved and was not saved. Choose how to proceed:",
+    "chapter_conflict_reload": "Reload from disk",
+    "chapter_conflict_copy": "Save my version as a copy",
+    "chapter_conflict_reload_confirm_desc": "Discard your local draft and reload the chapter from disk? The draft will be lost (save it as a copy first if you need it).",
+    "chapter_conflict_discard": "Discard draft and reload",
+    "chapter_conflict_copy_suffix": " (conflict copy)",
+    "typography_section_chapterstart": "Chapter start page",
+    "chapterstart_right": "Odd page (recto)",
+    "chapterstart_any": "Any page",
     "save_failed": "Save failed",
     "save_failed_msg": "Unable to save current chapter before continuing.\nYour entered text is preserved.",
     "save_failed_change_ch": "Unable to save current chapter. Your entered text has been preserved.\nPlease resolve the error or retry before changing chapter.",
@@ -681,6 +697,16 @@ const I18N = {
     "save_saved": "Salvato ",
     "save_error": "Errore salvataggio",
     "conflict_detected": "Conflitto rilevato",
+    "chapter_conflict_title": "Conflitto di versione del capitolo",
+    "chapter_conflict_desc": "Il capitolo \"{file}\" è stato modificato fuori da questa scheda (o non esiste più su disco). La tua bozza locale è conservata e non è stata salvata. Scegli come procedere:",
+    "chapter_conflict_reload": "Ricarica dal disco",
+    "chapter_conflict_copy": "Salva la mia versione come copia",
+    "chapter_conflict_reload_confirm_desc": "Scartare la bozza locale e ricaricare il capitolo dal disco? La bozza andrà persa (salvala prima come copia, se ti serve).",
+    "chapter_conflict_discard": "Scarta la bozza e ricarica",
+    "chapter_conflict_copy_suffix": " (copia di conflitto)",
+    "typography_section_chapterstart": "Pagina iniziale del capitolo",
+    "chapterstart_right": "Pagina dispari (recto)",
+    "chapterstart_any": "Qualsiasi pagina",
     "save_failed": "Salvataggio non riuscito",
     "save_failed_msg": "Impossibile salvare il capitolo corrente prima di procedere.\nIl testo inserito è stato preservato.",
     "save_failed_change_ch": "Impossibile salvare il capitolo corrente. Il testo inserito è stato preservato.\nCorreggi l'errore o riprova prima di cambiare capitolo.",
@@ -1073,6 +1099,16 @@ const I18N = {
     "save_saved": "Guardado ",
     "save_error": "Error al guardar",
     "conflict_detected": "Conflicto detectado",
+    "chapter_conflict_title": "Conflicto de versión del capítulo",
+    "chapter_conflict_desc": "El capítulo \"{file}\" se cambió fuera de esta pestaña (o ya no existe en disco). Tu borrador local se conserva y no se ha guardado. Elige cómo continuar:",
+    "chapter_conflict_reload": "Recargar desde el disco",
+    "chapter_conflict_copy": "Guardar mi versión como copia",
+    "chapter_conflict_reload_confirm_desc": "¿Descartar tu borrador local y recargar el capítulo desde el disco? El borrador se perderá (guárdalo antes como copia, si lo necesitas).",
+    "chapter_conflict_discard": "Descartar borrador y recargar",
+    "chapter_conflict_copy_suffix": " (copia en conflicto)",
+    "typography_section_chapterstart": "Página inicial del capítulo",
+    "chapterstart_right": "Página impar (recto)",
+    "chapterstart_any": "Cualquier página",
     "save_failed": "Error al guardar",
     "save_failed_msg": "No se pudo guardar el capítulo actual antes de continuar.\nEl texto introducido se ha conservado.",
     "save_failed_change_ch": "No se pudo guardar el capítulo actual. El texto introducido se ha conservado.\nCorrige el error o reintenta antes de cambiar de capítulo.",
@@ -1474,6 +1510,16 @@ const I18N = {
     "save_saved": "Enregistré ",
     "save_error": "Erreur d'enregistrement",
     "conflict_detected": "Conflit détecté",
+    "chapter_conflict_title": "Conflit de version du chapitre",
+    "chapter_conflict_desc": "Le chapitre \"{file}\" a été modifié hors de cet onglet (ou n'existe plus sur le disque). Votre brouillon local est conservé et n'a pas été enregistré. Choisissez comment procéder :",
+    "chapter_conflict_reload": "Recharger depuis le disque",
+    "chapter_conflict_copy": "Enregistrer ma version comme copie",
+    "chapter_conflict_reload_confirm_desc": "Abandonner votre brouillon local et recharger le chapitre depuis le disque ? Le brouillon sera perdu (enregistrez-le d'abord comme copie, si nécessaire).",
+    "chapter_conflict_discard": "Abandonner le brouillon et recharger",
+    "chapter_conflict_copy_suffix": " (copie de conflit)",
+    "typography_section_chapterstart": "Première page du chapitre",
+    "chapterstart_right": "Page impaire (recto)",
+    "chapterstart_any": "N'importe quelle page",
     "save_failed": "Échec de l'enregistrement",
     "save_failed_msg": "Impossible d'enregistrer le chapitre en cours avant de continuer.\nVotre texte a été préservé.",
     "save_failed_change_ch": "Impossible d'enregistrer le chapitre en cours. Votre texte a été préservé.\nVeuillez corriger l'erreur avant de changer de chapitre.",
@@ -1875,6 +1921,16 @@ const I18N = {
     "save_saved": "Gespeichert ",
     "save_error": "Speicherfehler",
     "conflict_detected": "Konflikt erkannt",
+    "chapter_conflict_title": "Kapitelversionskonflikt",
+    "chapter_conflict_desc": "Das Kapitel \"{file}\" wurde außerhalb dieser Registerkarte geändert (oder existiert nicht mehr auf der Festplatte). Ihr lokaler Entwurf bleibt erhalten und wurde nicht gespeichert. Wählen Sie, wie Sie vorgehen:",
+    "chapter_conflict_reload": "Von Festplatte neu laden",
+    "chapter_conflict_copy": "Meine Version als Kopie speichern",
+    "chapter_conflict_reload_confirm_desc": "Lokalen Entwurf verwerfen und Kapitel von der Festplatte neu laden? Der Entwurf geht verloren (speichern Sie ihn vorher als Kopie, falls nötig).",
+    "chapter_conflict_discard": "Entwurf verwerfen und neu laden",
+    "chapter_conflict_copy_suffix": " (Konfliktkopie)",
+    "typography_section_chapterstart": "Erste Seite des Kapitels",
+    "chapterstart_right": "Ungerade Seite (Recto)",
+    "chapterstart_any": "Beliebige Seite",
     "save_failed": "Speichern fehlgeschlagen",
     "save_failed_msg": "Das aktuelle Kapitel konnte nicht gespeichert werden.\nIhr Text wurde erhalten.",
     "save_failed_change_ch": "Das aktuelle Kapitel konnte nicht gespeichert werden. Ihr Text wurde gesichert.\nBitte beheben Sie den Fehler vor dem Kapitelwechsel.",
@@ -2276,6 +2332,16 @@ const I18N = {
     "save_saved": "Salvo ",
     "save_error": "Erro ao salvar",
     "conflict_detected": "Conflito detectado",
+    "chapter_conflict_title": "Conflito de versão do capítulo",
+    "chapter_conflict_desc": "O capítulo \"{file}\" foi alterado fora desta aba (ou já não existe no disco). O seu rascunho local está preservado e não foi salvo. Escolha como continuar:",
+    "chapter_conflict_reload": "Recarregar do disco",
+    "chapter_conflict_copy": "Salvar a minha versão como cópia",
+    "chapter_conflict_reload_confirm_desc": "Descartar o seu rascunho local e recarregar o capítulo do disco? O rascunho será perdido (salve-o antes como cópia, se precisar).",
+    "chapter_conflict_discard": "Descartar rascunho e recarregar",
+    "chapter_conflict_copy_suffix": " (cópia em conflito)",
+    "typography_section_chapterstart": "Primeira página do capítulo",
+    "chapterstart_right": "Página ímpar (reto)",
+    "chapterstart_any": "Qualquer página",
     "save_failed": "Falha ao salvar",
     "save_failed_msg": "Não foi possível salvar o capítulo atual antes de continuar.\nSeu texto foi preservado.",
     "save_failed_change_ch": "Não foi possível salvar o capítulo atual. Seu texto foi preservado.\nCorrija o erro antes de mudar de capítulo.",
@@ -2677,6 +2743,16 @@ const I18N = {
     "save_saved": "已保存 ",
     "save_error": "保存错误",
     "conflict_detected": "检测到冲突",
+    "chapter_conflict_title": "章节版本冲突",
+    "chapter_conflict_desc": "章节“{file}”已在此标签页之外被修改（或已不存在于磁盘上）。您的本地草稿已保留且未保存。请选择如何处理：",
+    "chapter_conflict_reload": "从磁盘重新加载",
+    "chapter_conflict_copy": "将我的版本另存为副本",
+    "chapter_conflict_reload_confirm_desc": "要舍弃本地草稿并从磁盘重新加载该章节吗？草稿将丢失（如需要，请先将其另存为副本）。",
+    "chapter_conflict_discard": "舍弃草稿并重新加载",
+    "chapter_conflict_copy_suffix": "（冲突副本）",
+    "typography_section_chapterstart": "章节首页",
+    "chapterstart_right": "奇数页（右页）",
+    "chapterstart_any": "任意页",
     "save_failed": "保存失败",
     "save_failed_msg": "继续操作前无法保存当前章节。\n您输入的内容已完整保留。",
     "save_failed_change_ch": "无法保存当前章节。您输入的内容已完整保留。\n请在更换章节前修复错误或重试。",
@@ -3078,6 +3154,16 @@ const I18N = {
     "save_saved": "保存済み ",
     "save_error": "保存エラー",
     "conflict_detected": "競合が検出されました",
+    "chapter_conflict_title": "章のバージョン競合",
+    "chapter_conflict_desc": "「{file}」はこのタブの外部で変更されました（またはディスク上に存在しません）。ローカル下書きは保存されずに保持されています。続行方法を選択してください：",
+    "chapter_conflict_reload": "ディスクから再読み込み",
+    "chapter_conflict_copy": "自分の版をコピーとして保存",
+    "chapter_conflict_reload_confirm_desc": "ローカル下書きを破棄してディスクから章を再読み込みしますか？下書きは失われます（必要な場合は先にコピーとして保存してください）。",
+    "chapter_conflict_discard": "下書きを破棄して再読み込み",
+    "chapter_conflict_copy_suffix": "（競合コピー）",
+    "typography_section_chapterstart": "章の最初のページ",
+    "chapterstart_right": "奇数ページ（右ページ）",
+    "chapterstart_any": "任意のページ",
     "save_failed": "保存に失敗しました",
     "save_failed_msg": "続行する前に現在の章を保存できませんでした。\n入力されたテキストは保護されています。",
     "save_failed_change_ch": "現在の章を保存できませんでした。入力内容は保護されています。\n章を切り替える前にエラーを解消するか再試行してください。",
@@ -3479,6 +3565,16 @@ const I18N = {
     "save_saved": "Сохранено ",
     "save_error": "Ошибка сохранения",
     "conflict_detected": "Обнаружен конфликт",
+    "chapter_conflict_title": "Конфликт версий главы",
+    "chapter_conflict_desc": "Глава «{file}» была изменена вне этой вкладки (или больше не существует на диске). Ваш локальный черновик сохранён и не был записан. Выберите, как продолжить:",
+    "chapter_conflict_reload": "Перезагрузить с диска",
+    "chapter_conflict_copy": "Сохранить мою версию как копию",
+    "chapter_conflict_reload_confirm_desc": "Отбросить локальный черновик и перезагрузить главу с диска? Черновик будет потерян (сначала сохраните его как копию, если нужно).",
+    "chapter_conflict_discard": "Отбросить черновик и перезагрузить",
+    "chapter_conflict_copy_suffix": " (конфликтная копия)",
+    "typography_section_chapterstart": "Первая страница главы",
+    "chapterstart_right": "Нечётная страница (прямая)",
+    "chapterstart_any": "Любая страница",
     "save_failed": "Ошибка сохранения",
     "save_failed_msg": "Не удалось сохранить текущую главу перед продолжением.\nВведенный текст сохранен.",
     "save_failed_change_ch": "Не удалось сохранить текущую главу. Введенный текст сохранен.\nПожалуйста, устраните ошибку перед сменой главы.",
@@ -3880,6 +3976,16 @@ const I18N = {
     "save_saved": "تم الحفظ ",
     "save_error": "خطأ في الحفظ",
     "conflict_detected": "تم اكتشاف تعارض",
+    "chapter_conflict_title": "تعارض إصدار الفصل",
+    "chapter_conflict_desc": "تم تعديل الفصل \"{file}\" خارج علامة التبويب هذه (أو لم يعد موجودًا على القرص). مسودتك المحلية محفوظة ولم تُحفظ. اختر كيفية المتابعة:",
+    "chapter_conflict_reload": "إعادة التحميل من القرص",
+    "chapter_conflict_copy": "حفظ نسختي كنسخة",
+    "chapter_conflict_reload_confirm_desc": "هل تتجاهل مسودتك المحلية وتعيد تحميل الفصل من القرص؟ ستفقد المسودة (احفظها أولاً كنسخة إذا كنت بحاجة إليها).",
+    "chapter_conflict_discard": "تجاهل المسودة وإعادة التحميل",
+    "chapter_conflict_copy_suffix": " (نسخة متعارضة)",
+    "typography_section_chapterstart": "الصفحة الأولى للفصل",
+    "chapterstart_right": "صفحة فردية (يمين)",
+    "chapterstart_any": "أي صفحة",
     "save_failed": "فشل الحفظ",
     "save_failed_msg": "تعذر حفظ الفصل الحالي قبل المتابعة.\nتم الحفاظ على النص المكتوب.",
     "save_failed_change_ch": "تعذر حفظ الفصل الحالي. تم الحفاظ على النص.\nيرجى معالجة الخطأ قبل تبديل الفصل.",
@@ -5079,7 +5185,10 @@ async function flushSave() {
     const pending = savePromise;
     const ok = await pending;
     if (savePromise === pending) savePromise = null;
-    if (!ok && !dirty) return false;
+    // Un fallimento senza bozza pendente e senza revisioni non salvate e'
+    // un conflitto gia' risolto (ricarica/copia) o un salvataggio gia'
+    // superato: non deve bloccare la navigazione.
+    if (!ok && !dirty && saveRevision > lastSavedRevision) return false;
   }
   if (!currentFile && (dirty || saveTimer || saveRevision > lastSavedRevision)) return false;
   while (dirty || (currentFile && saveRevision > lastSavedRevision)) {
@@ -5095,6 +5204,7 @@ async function flushBeforeVaultSwitch() {
     (currentFile && saveRevision > lastSavedRevision);
   if (!hasPending) return true;
   if (await flushSave()) return true;
+  if (chapterConflictPending) return false; // dialogo di conflitto gia' aperto: non coprirlo
   showModal(t("save_failed"), t("save_failed_change_ch"), [
     [t("btn_retry_save"), async () => { hideModal(); await flushBeforeVaultSwitch(); }],
     [t("btn_cancel"), hideModal],
@@ -5108,6 +5218,7 @@ async function openChapter(file, force = false) {
   if (dirty || saveTimer || savePromise || (currentFile && saveRevision !== lastSavedRevision)) {
     const ok = await flushSave();
     if (!ok) {
+      if (chapterConflictPending) return; // resta sul capitolo: prima risolvi il conflitto
       showModal(t("save_failed"),
         t("save_failed_change_ch"),
         [[t("btn_retry_save"), async () => { hideModal(); await saveNow(); }], [t("btn_cancel"), hideModal]]);
@@ -5178,6 +5289,101 @@ function queueSave() {
   saveTimer = setTimeout(saveNow, 800);
 }
 
+/* Conflitto di versione del capitolo (409) o file sparito (404): la bozza
+ * locale non va mai persa e un semplice retry non puo' correggere una
+ * versione di partenza stale. Come per le note, mostriamo un dialogo con
+ * tre scelte: ricarica dal disco (con conferma, scarta la bozza), salva
+ * la mia versione come copia (nuovo capitolo accanto all'originale, senza
+ * toccare il file su disco) oppure annulla (resta sul capitolo, dirty).
+ * Dopo ricarica o copia la generazione dei salvataggi avanza: i salvataggi
+ * in coda/in volo per la versione in conflitto vengono scartati e la
+ * navigazione non ritenta la stessa scrittura destinata a fallire. */
+function isChapterConflictError(e) {
+  return Boolean(e && (e.status === 409 || e.status === 404 || e.code === "VERSION_CONFLICT" || e.code === "CHAPTER_NOT_FOUND"));
+}
+
+function handleChapterConflict(snapshot) {
+  if (chapterConflictPending && chapterConflictPending.file === snapshot.file && chapterConflictPending.vault === snapshot.vault && chapterConflictPending.content === snapshot.content) return;
+  chapterConflictPending = { file: snapshot.file, vault: snapshot.vault, content: snapshot.content, gen: chapterSaveGeneration };
+  showModal(t("chapter_conflict_title"), t("chapter_conflict_desc", { file: snapshot.file }), [
+    [t("chapter_conflict_reload"), () => confirmReloadChapterFromDisk(snapshot)],
+    [t("chapter_conflict_copy"), async () => { await saveChapterConflictCopy(snapshot); }],
+    [t("btn_cancel"), () => { chapterConflictPending = null; hideModal(); }],
+  ]);
+}
+
+function confirmReloadChapterFromDisk(snapshot) {
+  showModal(t("chapter_conflict_title"), t("chapter_conflict_reload_confirm_desc"), [
+    [t("chapter_conflict_discard"), async () => { await reloadChapterFromDisk(snapshot); }],
+    [t("btn_cancel"), () => { chapterConflictPending = null; hideModal(); }],
+  ]);
+}
+
+async function reloadChapterFromDisk(snapshot) {
+  chapterSaveGeneration++;
+  chapterConflictPending = null;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  savePromise = null;
+  try {
+    const res = await api("/api/chapter?file=" + encodeURIComponent(snapshot.file));
+    chapterSaveGeneration++;
+    if (currentFile === snapshot.file && ((state && state.vault) || "") === snapshot.vault) {
+      ta.value = res.content || "";
+      fileVersion = res.version || "";
+      dirty = false;
+      saveRevision = 0;
+      lastSavedRevision = 0;
+      await notifyClientDirty();
+      updateWordCount();
+      renderPreview();
+      setState(t("save_saved") + fmtTime());
+    }
+  } catch (e) {
+    // Il file non c'e' piu' su disco: la bozza locale resta nell'editor;
+    // offriamo di nuovo il salvataggio come copia invece di perderla.
+    if (currentFile === snapshot.file) dirty = true;
+    showModal(t("chapter_conflict_title"), t("chapter_conflict_desc", { file: snapshot.file }), [
+      [t("chapter_conflict_copy"), async () => { await saveChapterConflictCopy(snapshot); }],
+      [t("btn_cancel"), () => { chapterConflictPending = null; hideModal(); }],
+    ]);
+  }
+}
+
+async function saveChapterConflictCopy(snapshot) {
+  chapterSaveGeneration++;
+  chapterConflictPending = null;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  savePromise = null;
+  try {
+    const baseTitle = (currentFile === snapshot.file && currentTitle) ? currentTitle : snapshot.file;
+    const created = await api("/api/newchapter", {
+      method: "POST",
+      body: JSON.stringify({ title: baseTitle + t("chapter_conflict_copy_suffix"), type: "chapter", position: "after-current", after: snapshot.file }),
+    });
+    if (!created || !created.ok || !created.file) throw new Error((created && created.error) || "Creazione copia fallita");
+    if (created.book) state.book = created.book;
+    const fresh = await api("/api/chapter?file=" + encodeURIComponent(created.file));
+    await api("/api/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ file: created.file, content: snapshot.content, base_version: fresh.version, vault: snapshot.vault }),
+    });
+    chapterSaveGeneration++;
+    renderBook();
+    if (currentFile === snapshot.file && ((state && state.vault) || "") === snapshot.vault) {
+      dirty = false;
+      saveRevision = lastSavedRevision;
+      await notifyClientDirty();
+      setState(t("save_saved") + fmtTime());
+    }
+  } catch (e) {
+    if (currentFile === snapshot.file) dirty = true;
+    showModal(t("modal_error"), String(e && e.message ? e.message : e), [[t("modal_close"), hideModal]]);
+  }
+}
+
 function saveNow() {
   if (isLoadingChapter || (!isFlushingForSwitch && isProjectSwitching)) return Promise.resolve(false);
   if (!currentFile || (!dirty && saveRevision <= lastSavedRevision)) {
@@ -5185,12 +5391,16 @@ function saveNow() {
   }
   clearTimeout(saveTimer);
   saveTimer = null;
+  const myChapterSaveGen = chapterSaveGeneration;
 
   // Coda seriale stretta: massimo una singola richiesta HTTP in volo per volta
   const task = saveQueue.then(async () => {
     if (isLoadingChapter || (!isFlushingForSwitch && isProjectSwitching) || !currentFile || (!dirty && saveRevision <= lastSavedRevision)) {
       return true;
     }
+    // Conflitto gia' risolto (ricarica/copia) mentre questo salvataggio era
+    // in coda: non ritentare la scrittura in conflitto.
+    if (myChapterSaveGen !== chapterSaveGeneration) return true;
     clearTimeout(saveTimer);
     saveTimer = null;
 
@@ -5221,6 +5431,7 @@ function saveNow() {
       if (res && res.error) {
         throw new Error(res.error);
       }
+      if (myChapterSaveGen !== chapterSaveGeneration) return true; // conflitto risolto nel frattempo
       if (currentFile === targetFile && ((state && state.vault) || "") === targetVault) {
         fileVersion = res.version;
         if (res.words !== undefined && state && state.book && state.book.chapters) {
@@ -5251,6 +5462,12 @@ function saveNow() {
       }
       return true;
     } catch (e) {
+      if (myChapterSaveGen !== chapterSaveGeneration) return true; // conflitto risolto nel frattempo
+      if (isChapterConflictError(e) && currentFile === targetFile && ((state && state.vault) || "") === targetVault) {
+        setState(t("conflict_detected"), "err");
+        handleChapterConflict({ file: targetFile, vault: targetVault, content: ta.value });
+        return false;
+      }
       setState(t("save_error") + ": " + e.message, "err");
       return false;
     }
@@ -6843,6 +7060,44 @@ function initOpeningMenu() {
     }
   });
   openingLabel();
+  initChapterStartMenu();
+}
+
+/* Inizio capitolo in stampa: `chapterstart: right` fa iniziare capitoli e
+ * sezioni principali su pagina dispari (recto); `any` e' il default. */
+function getChapterStartOptions() {
+  return [
+    { id: "any", name: t("chapterstart_any") },
+    { id: "right", name: t("chapterstart_right") },
+  ];
+}
+
+function initChapterStartMenu() {
+  const list = $("typographyChapterStartItems");
+  if (!list) return;
+  list.innerHTML = "";
+  const cur = (state.book && state.book.chapterstart === "right") ? "right" : "any";
+  getChapterStartOptions().forEach((o) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "item" + (o.id === cur ? " active" : "");
+    b.innerHTML = `<span>${esc(o.name)}</span>` + (o.id === cur ? ' <span class="check">✓</span>' : "");
+    b.addEventListener("click", () => { hideTypographyMenu(); hideOpeningMenu(); selectChapterStart(o.id); });
+    list.appendChild(b);
+  });
+}
+
+async function selectChapterStart(id) {
+  try {
+    const res = await api("/api/setchapterstart", {
+      method: "POST", body: JSON.stringify({ chapterstart: id }),
+    });
+    state.book = res.book;
+    renderPreview();
+    initChapterStartMenu();
+  } catch (e) {
+    showModal("Errore", String(e), [["Chiudi", hideModal]]);
+  }
 }
 
 const hideOpeningMenu = () => $("openingList").classList.add("hidden");
@@ -8347,6 +8602,11 @@ let noteSavePromise = null;
 let noteSaveQueue = Promise.resolve();
 let isSavingNote = false;
 let isLoadingNote = false;
+// Generazione dei salvataggi nota: la cancellazione la incrementa, cosi' un
+// salvataggio in coda o in volo per la nota eliminata viene scartato (non
+// inviato se ancora in coda, risposta ignorata se gia' in volo) e non puo'
+// riportare la nota come corrente ne' ricrearla.
+let noteSaveGeneration = 0;
 
 function setNoteInputsEditable(editable) {
   const titleInp = $("noteTitleInput");
@@ -8681,8 +8941,13 @@ async function saveCurrentNote(opts = {}) {
   if (!force && !noteDirty && noteRevision <= lastSavedNoteRevision) {
     return Promise.resolve(true);
   }
+  const myNoteSaveGen = noteSaveGeneration;
 
   const task = noteSaveQueue.then(async () => {
+    // La nota e' stata eliminata mentre questo salvataggio era in coda:
+    // non inviarlo (il server rifiuterebbe comunque un update versionato
+    // di un file inesistente, ma evitiamo la richiesta del tutto).
+    if (myNoteSaveGen !== noteSaveGeneration) return false;
     if (isLoadingNote) return false;
     if (!force && !noteDirty && noteRevision <= lastSavedNoteRevision) {
       return true;
@@ -8710,6 +8975,9 @@ async function saveCurrentNote(opts = {}) {
           force: force,
         }),
       });
+      // Risposta arrivata dopo la cancellazione della nota: ignorarla,
+      // non riportare la nota eliminata come corrente.
+      if (myNoteSaveGen !== noteSaveGeneration) return false;
       if (!state || state.vault !== targetVault) {
         throw new Error("Progetto cambiato durante il salvataggio della nota");
       }
@@ -8747,6 +9015,7 @@ async function saveCurrentNote(opts = {}) {
       }
       throw new Error(res.error || "Errore salvataggio nota");
     } catch (err) {
+      if (myNoteSaveGen !== noteSaveGeneration) return false; // nota eliminata nel frattempo: nessun dialogo
       if (err && (err.status === 409 || err.code === "NOTE_CONFLICT" || String(err).includes("409") || String(err).includes("NOTE_CONFLICT") || String(err.message).includes("modificata da un'altra scheda"))) {
         setNoteStatus(t("conflict_detected") || "Conflitto rilevato", true);
         handleNoteConflict(title, content);
@@ -8794,6 +9063,13 @@ async function deleteCurrentNote() {
         hideModal();
         clearTimeout(noteSaveTimer);
         noteSaveTimer = null;
+        // Invalida l'autosave in coda/in volo per questa nota PRIMA della
+        // cancellazione: le risposte tardive vengono scartate (vedi
+        // saveCurrentNote) e il server rifiuta gli update versionati di
+        // file inesistenti, quindi la nota non puo' ricomparire. Non
+        // attendiamo il salvataggio in volo: potrebbe essere tenuto in
+        // sospeso a lungo e bloccherebbe la cancellazione.
+        noteSaveGeneration++;
         try {
           await api("/api/delnote", {
             method: "POST",

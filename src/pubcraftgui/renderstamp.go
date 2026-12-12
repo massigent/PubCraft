@@ -622,6 +622,14 @@ func pageMapValid(persisted printConfig, current renderIdentity, sourceStamp, tr
 	if persisted.SourceStamp != sourceStamp || persisted.Trim != trim || persisted.Bleed != bleed {
 		return false
 	}
+	// Se il gutter della sonda e' noto, deve coincidere con la banda del
+	// conteggio finale persistito (Pages): una sonda misurata con un altro
+	// gutter produrrebbe numeri/pagine bianche per una paginazione diversa.
+	// Gutter assente (cache legacy): il controllo resta ai chiamanti (per
+	// `chapterstart: right` la mappa senza gutter noto non e' riusabile).
+	if persisted.PageMapGutter != 0 && persisted.PageMapGutter != kdpGutter(persisted.Pages) {
+		return false
+	}
 	return len(persisted.PageMap) > 0
 }
 

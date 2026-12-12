@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -579,4 +580,352 @@ func TestOSReadFileBounded(t *testing.T) {
 	if _, err := osReadFileBounded(filepath.Join(dir, "assente"), 4); err == nil {
 		t.Fatal("file inesistente: atteso errore")
 	}
+}
+
+// pdfPageTextsForTest estrae il testo (compattato) di ogni pagina del PDF.
+func pdfPageTextsForTest(t *testing.T, pdfPath string) []string {
+	t.Helper()
+	data, err := os.ReadFile(pdfPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := newPDFParserForData(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages, err := p.pagesInOrder()
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := make([]string, len(pages))
+	for i, pg := range pages {
+		fonts := make(map[string]map[string]string)
+		twoByte := make(map[string]bool)
+		p.loadFontResources(pg.dict, fonts, twoByte)
+		texts[i] = collapseWhitespace(extractPDFText(pg.content, p, fonts, twoByte))
+	}
+	return texts
+}
+
+// E2E con chapterstart: right: ogni capitolo principale deve iniziare su
+// pagina dispari nel PDF reale, le pagine bianche inserite non devono
+// avere numero, e ogni numero stampato nell'indice deve coincidere con la
+// pagina reale del titolo nel PDF.
+func TestRenderPrintCoreChapterStartRightE2E(t *testing.T) {
+	if os.Getenv("PUBCRAFT_E2E_PDF") != "1" {
+		t.Skip("e2e disattivato (impostare PUBCRAFT_E2E_PDF=1)")
+	}
+	if toolPath == "" {
+		p, err := filepath.Abs(filepath.Join("..", "..", "build", "pubcraft"))
+		if err != nil {
+			t.Skip("pubcraft non trovato")
+		}
+		if _, err := os.Stat(p); err != nil {
+			t.Skip("pubcraft non trovato")
+		}
+		toolPath = p
+	}
+	if findPDFBrowser() == "" {
+		t.Skip("nessun motore PDF installato")
+	}
+	vDir := t.TempDir()
+	outDir := filepath.Join(vDir, "out-stampa")
+	titles := []string{"AlfaCapitolo", "BravoCapitolo", "CharlieCapitolo", "DeltaCapitolo", "EchoCapitolo", "FoxtrotCapitolo"}
+	write := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(vDir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var yamlB strings.Builder
+	yamlB.WriteString("title: Libro ChapterStart\nauthor: T. Test\nlanguage: it\nchapterstart: right\ntoc:\n  subheads: true\nchapters:\n")
+	for i, title := range titles {
+		yamlB.WriteString("- file: cap" + string(rune('1'+i)) + ".md\n  title: " + title + "\n")
+	}
+	write("book.yaml", yamlB.String())
+	for i, title := range titles {
+		body := "Testo breve di " + title + ".\n\n## Sotto" + title + "\n\nTesto sotto.\n"
+		if i == 1 {
+			// Capitolo lungo: occupa piu' pagine, cosi' il capitolo dopo
+			// puo' cadere su pagina pari o dispari a seconda della sonda.
+			body += strings.Repeat("Paragrafo di riempimento per la paginazione. ", 300) + "\n"
+		}
+		write("cap"+string(rune('1'+i))+".md", body)
+	}
+	b, err := parseBookYAML(filepath.Join(vDir, "book.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.ChapterStart != "right" {
+		t.Fatalf("chapterstart non letto: %q", b.ChapterStart)
+	}
+	c := printConfig{Trim: "6x9", Pages: 200, OutDir: outDir}
+	withCleanBuild(t, "")
+	engine := findPDFBrowser()
+	html, pdf, _, _, _, err := renderPrintCore(vDir, b, c.Trim, c.Pages, false, outDir, engine, nil, true)
+	if err != nil {
+		t.Fatalf("renderPrintCore: %v", err)
+	}
+	texts := pdfPageTextsForTest(t, pdf)
+	// Pagina dell'indice: e' quella che contiene tutti i titoli; cercarli
+	// solo dopo serve a non confondere le voci d'indice con i capitoli.
+	tocPage := -1
+	for i, tx := range texts {
+		all := true
+		for _, title := range titles {
+			if !strings.Contains(tx, title) {
+				all = false
+				break
+			}
+		}
+		if all {
+			tocPage = i + 1
+			break
+		}
+	}
+	if tocPage < 0 {
+		t.Fatalf("pagina indice non trovata; testi: %q", texts)
+	}
+	findTitlePage := func(title string) int {
+		for i, tx := range texts {
+			if i+1 > tocPage && strings.Contains(tx, title) {
+				return i + 1
+			}
+		}
+		return -1
+	}
+	// Numeri stampati nell'indice finale.
+	hraw, _ := os.ReadFile(html)
+	re := regexp.MustCompile(`<div class="toc-item[^>]*">\s*<div class="toc-t"><a href="#([^"]+)">([^<]+)</a></div>\s*<div class="toc-p">(\d+)</div>`)
+	matches := re.FindAllStringSubmatch(string(hraw), -1)
+	if len(matches) < len(titles) {
+		t.Fatalf("voci indice: attese almeno %d, ottenute %d", len(titles), len(matches))
+	}
+	blanks := 0
+	for i, tx := range texts {
+		if strings.TrimSpace(tx) == "" {
+			blanks++
+			t.Logf("pagina bianca %d senza testo ne' numero", i+1)
+		}
+	}
+	if blanks == 0 {
+		t.Error("nessuna pagina bianca inserita con chapterstart: right")
+	}
+	for _, m := range matches {
+		key, title, numStr := m[1], m[2], m[3]
+		printed := 0
+		if _, err := fmt.Sscanf(numStr, "%d", &printed); err != nil || printed <= 0 {
+			t.Errorf("numero indice non valido per %s: %q", key, numStr)
+			continue
+		}
+		realPage := findTitlePage(title)
+		if realPage < 0 {
+			t.Errorf("voce %s (%s): titolo non trovato nel PDF dopo l'indice", key, title)
+			continue
+		}
+		if printed != realPage {
+			t.Errorf("voce %s (%s): indice %d, pagina reale %d", key, title, printed, realPage)
+		}
+		if !strings.Contains(key, "-s") && realPage%2 != 1 {
+			t.Errorf("capitolo %s (%s) inizia a pagina %d (attesa dispari)", key, title, realPage)
+		}
+	}
+}
+
+// E2E regressione 2b: con `chapterstart: right` le pagine bianche possono
+// far attraversare una soglia di banda KDP (150). La sonda deve allora
+// essere rimisurata con lo STESSO gutter del conteggio finale: altrimenti
+// numeri dell'indice e pagine bianche sono calcolati su una paginazione
+// con gutter diverso e risultano sfasati (capitoli anche su pagina pari).
+// Il test verifica la precondizione (sonda senza bianche sotto 150,
+// finale sopra 150) e poi, su DUE giri buildPrint (il secondo riusa la
+// mappa in cache): ogni voce dell'indice = pagina reale, ogni capitolo su
+// pagina dispari, pagine bianche senza numero.
+func TestRenderPrintCoreChapterStartRightGutterThresholdE2E(t *testing.T) {
+	if os.Getenv("PUBCRAFT_E2E_PDF") != "1" {
+		t.Skip("e2e disattivato (impostare PUBCRAFT_E2E_PDF=1)")
+	}
+	if toolPath == "" {
+		p, err := filepath.Abs(filepath.Join("..", "..", "build", "pubcraft"))
+		if err != nil {
+			t.Skip("pubcraft non trovato")
+		}
+		if _, err := os.Stat(p); err != nil {
+			t.Skip("pubcraft non trovato")
+		}
+		toolPath = p
+	}
+	if findPDFBrowser() == "" {
+		t.Skip("nessun motore PDF installato")
+	}
+	vDir := t.TempDir()
+	outDir := filepath.Join(vDir, "out-stampa")
+	outAny := filepath.Join(vDir, "out-any")
+	nCh := 20
+	write := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(vDir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Libro sintetico con la stessa distribuzione di mkbook.py del
+	// supervisore (20 capitoli, paragrafi di lunghezza variabile 40-150
+	// parole, sottocapi ogni 9 paragrafi, scala 1.1): le lunghezze variabili
+	// fanno si' che il cambio di gutter sposti davvero la paginazione.
+	// PRNG deterministico (seme Go 3): il contenuto e' riproducibile.
+	rng := rand.New(rand.NewSource(3))
+	vocab := strings.Fields("lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua")
+	paraFor := func(n int) string {
+		var sb strings.Builder
+		for j := 0; j < n; j++ {
+			sb.WriteString(vocab[rng.Intn(len(vocab))])
+			sb.WriteByte(' ')
+		}
+		sb.WriteString(".\n")
+		return sb.String()
+	}
+	expectedMarker := map[string]string{} // titolo voce d'indice -> marcatore univoco nel suo paragrafo
+	var yamlB strings.Builder
+	yamlB.WriteString("title: Libro Soglia\nauthor: T. Test\nlanguage: it\nchapterstart: right\ntoc:\n  subheads: true\nchapters:\n")
+	for i := 0; i < nCh; i++ {
+		title := fmt.Sprintf("Capitolo %d", i+1)
+		marker := fmt.Sprintf("MarkerCapitolo%02dUnivoco", i+1)
+		expectedMarker[title] = marker
+		yamlB.WriteString(fmt.Sprintf("- file: cap%02d.md\n  title: %s\n", i+1, title))
+		var body strings.Builder
+		body.WriteString("Testo " + marker + " " + paraFor(40+rng.Intn(111)))
+		nPara := int(float64(6+rng.Intn(25)) * 1.1)
+		for k := 0; k < nPara; k++ {
+			if k%9 == 4 {
+				subTitle := fmt.Sprintf("Sezione%02d-%d", i+1, k)
+				subMarker := fmt.Sprintf("MarkerSezione%02d-%dUnivoca", i+1, k)
+				expectedMarker[subTitle] = subMarker
+				body.WriteString("\n## " + subTitle + "\n\nTesto " + subMarker + " " + paraFor(40+rng.Intn(111)))
+			}
+			body.WriteString("\n" + paraFor(40+rng.Intn(111)))
+		}
+		write(fmt.Sprintf("cap%02d.md", i+1), body.String())
+	}
+	write("book.yaml", yamlB.String())
+	bRight, err := parseBookYAML(filepath.Join(vDir, "book.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bRight.ChapterStart != "right" {
+		t.Fatalf("chapterstart non letto: %q", bRight.ChapterStart)
+	}
+	withCleanBuild(t, "")
+	// L'adattatore CDP del test non risponde al probe `--version` del renderer
+	// (identita' di cache non determinabile): lo stubbo sul seam esistente,
+	// come i test con motore finto, cosi' buildPrint puo' persistere la cache.
+	prevProbe := rendererProbe
+	rendererProbe = func(string, rendererProbeMode) (string, bool) { return "159.0.0.0", true }
+	resetRendererProbeCache()
+	t.Cleanup(func() { rendererProbe = prevProbe; resetRendererProbeCache() })
+	engine := findPDFBrowser()
+
+	// Precondizione: senza pagine bianche il libro resta sotto la soglia 150.
+	// Si misura con una render senza numeri ne' mappa (allowProbe=false e
+	// nessuna cache): il C non inserisce bianche (have_map=false) e il
+	// conteggio e' quello di una sonda convergente sul suo gutter.
+	bAny := *bRight
+	bAny.ChapterStart = ""
+	_, _, _, pagesAny, _, err := renderPrintCore(vDir, &bAny, "6x9", 200, false, outAny, engine, nil, false)
+	if err != nil {
+		t.Fatalf("render senza bianche: %v", err)
+	}
+	t.Logf("pagine senza bianche (sonda): %d", pagesAny)
+
+	verify := func(label, htmlPath, pdfPath string) int {
+		texts := pdfPageTextsForTest(t, pdfPath)
+		findMarkerPage := func(marker string) int {
+			for i, tx := range texts {
+				if strings.Contains(tx, marker) {
+					return i + 1
+				}
+			}
+			return -1
+		}
+		blanks := 0
+		for i, tx := range texts {
+			if strings.TrimSpace(tx) == "" {
+				blanks++
+				if (i+1)%2 != 0 {
+					t.Errorf("%s: pagina bianca %d su pagina dispari (attesa pari, prima di un capitolo recto)", label, i+1)
+				}
+			}
+		}
+		if blanks == 0 {
+			t.Errorf("%s: nessuna pagina bianca inserita", label)
+		}
+		hraw, _ := os.ReadFile(htmlPath)
+		re := regexp.MustCompile(`<div class="toc-item[^>]*">\s*<div class="toc-t"><a href="#([^"]+)">([^<]+)</a></div>\s*<div class="toc-p">(\d+)</div>`)
+		matches := re.FindAllStringSubmatch(string(hraw), -1)
+		if len(matches) < len(expectedMarker) {
+			t.Fatalf("%s: voci indice attese >= %d, ottenute %d", label, len(expectedMarker), len(matches))
+		}
+		expected := map[string]int{}
+		for title, marker := range expectedMarker {
+			expected[title] = findMarkerPage(marker)
+		}
+		for _, m := range matches {
+			key, title, numStr := m[1], m[2], m[3]
+			printed := 0
+			if _, err := fmt.Sscanf(numStr, "%d", &printed); err != nil || printed <= 0 {
+				t.Errorf("%s: numero indice non valido per %s: %q", label, key, numStr)
+				continue
+			}
+			realPage, ok := expected[title]
+			if !ok || realPage < 0 {
+				t.Errorf("%s: voce %s (%s): pagina reale non trovata nel PDF (marker assente)", label, key, title)
+				continue
+			}
+			if printed != realPage {
+				t.Errorf("%s: voce %s (%s): indice %d, pagina reale %d", label, key, title, printed, realPage)
+			}
+			if !strings.Contains(key, "-s") && realPage%2 != 1 {
+				t.Errorf("%s: capitolo %s (%s) a pagina %d (attesa dispari)", label, key, title, realPage)
+			}
+		}
+		return len(texts)
+	}
+
+	// Giro 1: buildPrint completo (sonda + numerata coerenti).
+	html1, pdf1, _, err := buildPrint(vDir, bRight, printConfig{Trim: "6x9", Pages: 200, OutDir: outDir})
+	if err != nil {
+		t.Fatalf("buildPrint giro 1: %v", err)
+	}
+	final1, err := validatePDFStructure(pdf1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("pagine finali giro 1: %d (gutter %.3f)", final1, kdpGutter(final1))
+	if !(pagesAny < 150 && final1 > 150) {
+		t.Fatalf("precondizione di soglia non soddisfatta: senza bianche=%d (atteso <150), finale=%d (atteso >150); il test non proverebbe il cambio di banda", pagesAny, final1)
+	}
+	verify("giro1", html1, pdf1)
+
+	// La cache deve dichiarare il gutter della sonda, coerente col finale.
+	c1 := loadPrintConfig(vDir, bRight)
+	if c1.PageMapGutter == 0 || c1.PageMapGutter != kdpGutter(final1) {
+		t.Fatalf("cache: PageMapGutter=%v, atteso %.3f (banda del finale %d)", c1.PageMapGutter, kdpGutter(final1), final1)
+	}
+	if c1.PageMapPages <= 0 || c1.PageMapPages >= 150 {
+		t.Logf("cache: PageMapPages=%d (conteggio sonda senza bianche; informativa)", c1.PageMapPages)
+	}
+
+	// Giro 2: riuso della mappa in cache, stesso esito (una sola passata).
+	html2, pdf2, out2, err := buildPrint(vDir, bRight, c1)
+	if err != nil {
+		t.Fatalf("buildPrint giro 2: %v", err)
+	}
+	if n := strings.Count(out2, "HTML di stampa in"); n != 1 {
+		t.Errorf("giro 2 (cache): %d render CLI, atteso 1 (riuso mappa coerente)\n%s", n, out2)
+	}
+	final2, err := validatePDFStructure(pdf2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !(pagesAny < 150 && final2 > 150) {
+		t.Fatalf("precondizione di soglia non soddisfatta al giro 2: senza bianche=%d, finale=%d", pagesAny, final2)
+	}
+	verify("giro2", html2, pdf2)
 }

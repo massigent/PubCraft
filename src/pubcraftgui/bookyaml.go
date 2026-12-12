@@ -186,13 +186,38 @@ func decodeBookYAML(data []byte) (*Book, error) {
 				return nil, fmt.Errorf("pages non valido: %w", err)
 			}
 		case "bleed":
-			switch strings.ToLower(value) {
-			case "true", "yes", "1":
-				b.Bleed = true
-			case "false", "no", "0", "":
-				b.Bleed = false
+			// Stessa semantica della CLI (yaml_bool_parse in pubcraft.c):
+			// true/false, yes/no, on/off, 1/0; vuoto, ~ o null = default
+			// false; qualsiasi altro valore e' un errore esplicito.
+			var bv any
+			if err := node.Decode(&bv); err != nil {
+				return nil, fmt.Errorf("bleed non valido: %w", err)
+			}
+			val, set, err := yamlBool(bv, "bleed")
+			if err != nil {
+				return nil, err
+			}
+			b.Bleed = set && val
+		case "chapterstart":
+			// `chapterstart: right` fa iniziare capitoli e sezioni principali
+			// su pagina dispari (recto) in stampa; `any` e il default (vuoto,
+			// ~ o null = non impostato). Un altro valore e' un errore
+			// esplicito, come per toc/bleed, in GUI e CLI.
+			if node.Tag == "!!null" {
+				b.ChapterStart = ""
+				break
+			}
+			switch strings.ToLower(strings.TrimSpace(value)) {
+			case "", "~", "null", "any":
+				if strings.ToLower(strings.TrimSpace(value)) == "any" {
+					b.ChapterStart = "any"
+				} else {
+					b.ChapterStart = ""
+				}
+			case "right":
+				b.ChapterStart = "right"
 			default:
-				return nil, fmt.Errorf("bleed non valido")
+				return nil, fmt.Errorf("chapterstart non valido (%q): atteso right oppure any", value)
 			}
 		default:
 			// ExtraFields conserva il valore decodificato; extraRaw il testo

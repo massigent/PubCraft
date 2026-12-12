@@ -62,7 +62,12 @@ di pagina calcolati sul PDF reale. Le opzioni si configurano in book.yaml:
   toc:
     subheads: true|false      # sottocapi (h3) annidati nell'indice (default: false)
     pagenumbers: true|false   # numeri di pagina nell'indice di stampa (default: true)
+  chapterstart: right|any     # capitoli su pagina dispari in stampa (default: any)
 .fi
+Con chapterstart: right i capitoli e le sezioni principali iniziano su
+pagina dispari (recto), con pagine bianche senza numero quando serve;
+any e' il comportamento storico. Un valore non valido e' un errore
+dichiarato sia in CLI sia in GUI.
 I booleani accettano true/false, yes/no, on/off e 1/0 senza distinzione di
 maiuscole; un valore vuoto, ~ o null significa "non impostato" e lascia il
 default. Un valore non valido e' un errore esplicito sia in CLI sia in GUI;

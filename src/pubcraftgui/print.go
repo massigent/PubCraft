@@ -26,6 +26,14 @@ type printConfig struct {
 	// (meccanismo pageCountMap di Vellum).
 	PageMap      map[string]int `json:"pagemap,omitempty"`
 	PageMapStamp string         `json:"pagemap_stamp,omitempty"`
+	// Gutter (in pollici) e conteggio pagine della passata di sonda con cui
+	// PageMap e' stata misurata. Con `chapterstart: right` la mappa e' valida
+	// solo se misurata con lo stesso gutter del conteggio finale (bianche
+	// incluse): se la banda KDP cambia, sonda e passata numerata devono
+	// entrambe usare il gutter finale, altrimenti numeri e pagine bianche
+	// sarebbero calcolati su una paginazione diversa da quella reale.
+	PageMapGutter float64 `json:"pagemap_gutter,omitempty"`
+	PageMapPages  int     `json:"pagemap_pages,omitempty"`
 	// Identità dell'ambiente di rendering con cui la mappa è stata calcolata
 	// (C1). CacheSchema è esplicito e distinto dalla versione dell'app;
 	// RenderStamp è l'identità completa (digest CLI/font + renderer + schema),
@@ -173,14 +181,23 @@ func publishPrintPDF(candidate, final string) error {
 // passata numerata) e non restituisce la vecchia mappa.
 // It is used by both the export/Watch pipeline and the ephemeral publication preview pipeline.
 func renderPrintCore(vDir string, b *Book, trim string, pages int, bleed bool, outDir, engine string, cachedMap tocPageMap, allowProbe bool) (html, pdf, output string, finalPages int, pageMap tocPageMap, err error) {
+	html, pdf, output, finalPages, pageMap, _, _, err = renderPrintCoreMeasured(vDir, b, trim, pages, bleed, outDir, engine, cachedMap, allowProbe)
+	return html, pdf, output, finalPages, pageMap, err
+}
+
+// renderPrintCoreMeasured e' renderPrintCore con in piu' gutter e conteggio
+// della sonda che ha prodotto pageMap (0/0 quando non misurati, es. libri
+// senza `chapterstart: right` o cache riusata senza nuova sonda): servono a
+// buildPrint per persistere nella cache solo mappe coerenti col gutter finale.
+func renderPrintCoreMeasured(vDir string, b *Book, trim string, pages int, bleed bool, outDir, engine string, cachedMap tocPageMap, allowProbe bool) (html, pdf, output string, finalPages int, pageMap tocPageMap, probeGutter float64, probePages int, err error) {
 	if toolPath == "" {
-		return "", "", "", 0, nil, fmt.Errorf("pubcraft non trovato")
+		return "", "", "", 0, nil, 0, 0, fmt.Errorf("pubcraft non trovato")
 	}
 	// Il motore arriva dal chiamante: è lo stesso percorso usato per calcolare
 	// l'identità. Nessuna seconda selezione qui (altrimenti identità e
 	// rendering potrebbero riferirsi a motori diversi).
 	if engine == "" {
-		return "", "", "", 0, nil, fmt.Errorf("nessun motore PDF disponibile")
+		return "", "", "", 0, nil, 0, 0, fmt.Errorf("nessun motore PDF disponibile")
 	}
 	outDir, err = filepath.Abs(outDir)
 	if err != nil {
@@ -292,13 +309,132 @@ func renderPrintCore(vDir string, b *Book, trim string, pages int, bleed bool, o
 		}
 		return 0, outAll, fmt.Errorf("il gutter non converge: esportazione interrotta")
 	}
+	// --- `chapterstart: right`: sonda e passata numerata devono usare lo
+	// STESSO gutter, deciso sul conteggio FINALE (pagine bianche incluse).
+	// Ciclo a punto fisso su F (il --pages passato alla CLI, che fissa il
+	// gutter): sonda forzata a F senza riconvergere (renderOnce fa una sola
+	// passata), poi passata numerata sempre a F; se il conteggio finale Pn
+	// cade in un'altra banda KDP, si ripete con F=Pn. Al piu' 4 cicli; se non
+	// converge (banda che oscilla sulla soglia) l'esportazione fallisce con
+	// errore esplicito invece di pubblicare numeri/pagine bianche errati.
+	// I libri senza chapterstart right seguono invariati il flusso converge
+	// qui sotto (stesse passate di prima).
+	rightMode := wantNums && b != nil && b.ChapterStart == "right"
+	if rightMode && allowProbe {
+		rightMapFile := ""
+		renderOnce := func(requested int, mode string) (int, string, error) {
+			if requested <= 0 {
+				requested = 200
+			}
+			args := []string{"build-print", vDir, outDir, "--trim", trim, "--pages", fmt.Sprint(requested)}
+			if bleed {
+				args = append(args, "--bleed")
+			}
+			switch mode {
+			case "numbered":
+				args = append(args, "--toc-pagemap", rightMapFile)
+			case "probe":
+				args = append(args, "--toc-probe")
+			default:
+				args = append(args, "--no-toc-pagenumbers")
+			}
+			out, cerr := runTool(exec.Command(toolPath, args...))
+			if cerr != nil {
+				return 0, out, cerr
+			}
+			injectPrintStyles(html, vDir, b)
+			if cerr = htmlToPDF(browser, html, candidatePdf); cerr != nil {
+				return 0, out, cerr
+			}
+			actual, cerr := validatePDFStructure(candidatePdf)
+			if cerr != nil {
+				return 0, out, cerr
+			}
+			if cerr = checkPrintPageGeometry(candidatePdf, html, engineNameFromPath(browser), trim, bleed); cerr != nil {
+				return 0, out, cerr
+			}
+			return actual, out, nil
+		}
+		F := initialPages
+		if F <= 0 {
+			F = 200
+		}
+		if used != nil {
+			// Mappa in cache (validata dal chiamante: misurata con gutter
+			// coerente col conteggio finale persistito): una sola passata
+			// numerata a F; se il finale resta nella banda di F, riuso valido.
+			rightMapFile, err = writeMapFile(used)
+			if err != nil {
+				return html, pdf, output, 0, nil, 0, 0, err
+			}
+			var out1 string
+			var Pn int
+			Pn, out1, err = renderOnce(F, "numbered")
+			output += out1 + "\n"
+			if err != nil {
+				return html, pdf, output, 0, nil, 0, 0, err
+			}
+			if kdpGutter(Pn) == kdpGutter(F) {
+				finalPages = Pn
+				pageMap = used
+				probeGutter = kdpGutter(F)
+				probePages = 0 // sonda originale non rimisurata: buildPrint conserva il conteggio persistito
+				return html, pdf, output, finalPages, pageMap, probeGutter, probePages, nil
+			}
+			output += fmt.Sprintf("Mappa in cache non coerente con il gutter del conteggio finale (%d pagine); rifaccio sonda e passata numerata con lo stesso gutter\n", Pn)
+			F = Pn
+		}
+		seen := make(map[int]bool)
+		for cycle := 0; cycle < 4; cycle++ {
+			if seen[F] {
+				break
+			}
+			seen[F] = true
+			var Pp, Pn int
+			var outP, outN string
+			Pp, outP, err = renderOnce(F, "probe")
+			output += outP + "\n"
+			if err != nil {
+				return html, pdf, output, 0, nil, 0, 0, err
+			}
+			fresh, xerr := extractTocPageMap(candidatePdf)
+			if xerr != nil {
+				output += fmt.Sprintf("avviso: estrazione mappa indice fallita (%v); indice senza numeri di pagina\n", xerr)
+				return html, pdf, output, Pp, nil, 0, 0, nil
+			}
+			if len(fresh) == 0 {
+				output += "avviso: nessun marcatore indice trovato nel PDF; indice senza numeri di pagina\n"
+				return html, pdf, output, Pp, nil, 0, 0, nil
+			}
+			rightMapFile, err = writeMapFile(fresh)
+			if err != nil {
+				return html, pdf, output, 0, nil, 0, 0, err
+			}
+			Pn, outN, err = renderOnce(F, "numbered")
+			output += outN + "\n"
+			if err != nil {
+				return html, pdf, output, 0, nil, 0, 0, err
+			}
+			if kdpGutter(Pn) == kdpGutter(F) {
+				finalPages = Pn
+				pageMap = fresh
+				probeGutter = kdpGutter(F)
+				probePages = Pp
+				return html, pdf, output, finalPages, pageMap, probeGutter, probePages, nil
+			}
+			output += fmt.Sprintf("Conteggio finale con pagine bianche a %d pagine (gutter %.3fin): rifaccio la sonda con lo stesso gutter della passata numerata\n", Pn, kdpGutter(Pn))
+			F = Pn
+		}
+		err = fmt.Errorf("il gutter con chapterstart: right non converge dopo i cicli sonda/numerata (ultimo conteggio %d pagine): esportazione interrotta per non produrre numeri di pagina errati", F)
+		return html, pdf, output, 0, nil, 0, 0, err
+	}
 	finalPages, output, err = converge(initialPages)
 	if err != nil {
 		return
 	}
 	bandShifted := used != nil && kdpGutter(finalPages) != kdpGutter(initialPages)
 	if !wantNums {
-		return html, pdf, output, finalPages, nil, nil
+		return html, pdf, output, finalPages, nil, 0, 0, nil
 	}
 	if !allowProbe {
 		// L'anteprima non sonda mai. Se la banda del gutter è cambiata i numeri
@@ -307,10 +443,10 @@ func renderPrintCore(vDir string, b *Book, trim string, pages int, bleed bool, o
 		// converge() ha già reso l'indice senza numeri.
 		if bandShifted {
 			output += "Anteprima: banda gutter cambiata; mappa indice in cache non riutilizzata, indice senza numeri di pagina\n"
-			return html, pdf, output, finalPages, nil, nil
+			return html, pdf, output, finalPages, nil, 0, 0, nil
 		}
 		pageMap = used
-		return html, pdf, output, finalPages, pageMap, nil
+		return html, pdf, output, finalPages, pageMap, 0, 0, nil
 	}
 	if used == nil || bandShifted {
 		// Numerazione indice (meccanismo pageCountMap di Vellum), solo per
@@ -335,11 +471,11 @@ func renderPrintCore(vDir string, b *Book, trim string, pages int, bleed bool, o
 		fresh, xerr := extractTocPageMap(candidatePdf)
 		if xerr != nil {
 			output += fmt.Sprintf("avviso: estrazione mappa indice fallita (%v); indice senza numeri di pagina\n", xerr)
-			return html, pdf, output, finalPages, nil, nil
+			return html, pdf, output, finalPages, nil, 0, 0, nil
 		}
 		if len(fresh) == 0 {
 			output += "avviso: nessun marcatore indice trovato nel PDF; indice senza numeri di pagina\n"
-			return html, pdf, output, finalPages, nil, nil
+			return html, pdf, output, finalPages, nil, 0, 0, nil
 		}
 		pageMap = fresh
 		mapFile, err = writeMapFile(fresh)
@@ -358,11 +494,11 @@ func renderPrintCore(vDir string, b *Book, trim string, pages int, bleed bool, o
 			err = cerr
 			return
 		}
-		return html, pdf, output, finalPages, pageMap, nil
+		return html, pdf, output, finalPages, pageMap, 0, 0, nil
 	}
 	// cache valida: i numeri erano già nella prima passata
 	pageMap = used
-	return html, pdf, output, finalPages, pageMap, nil
+	return html, pdf, output, finalPages, pageMap, 0, 0, nil
 }
 
 // mapsEqual confronta due mappe pagina (stesse chiavi e stessi valori).
@@ -376,6 +512,16 @@ func mapsEqual(a, b tocPageMap) bool {
 		}
 	}
 	return true
+}
+
+// kdpPageLimitWarning e' l'avviso (stesso limite della CLI, 828 pagine) per
+// i tascabili KDP: oltre quella soglia Amazon rifiuta il libro. Il gutter
+// resta invariato.
+func kdpPageLimitWarning(pages int) string {
+	if pages <= 828 {
+		return ""
+	}
+	return fmt.Sprintf("avviso: il PDF finale ha %d pagine, oltre il limite di 828 pagine per i tascabili su Amazon KDP: KDP non accetta tascabili oltre 828 pagine\n", pages)
 }
 
 // Caller owns buildMu. GUI and Watch use this identical pipeline, including
@@ -414,12 +560,21 @@ func buildPrint(vDir string, b *Book, c printConfig) (html, pdf, output string, 
 	identity := computeRenderIdentity(engine, toolPath, vDir, c.OutDir)
 	var mapToUse tocPageMap
 	if pageMapValid(c, identity, c.SourceStamp, c.Trim, c.Bleed) {
-		mapToUse = copyTocPageMap(c.PageMap)
+		// Con `chapterstart: right` una mappa senza gutter di sonda noto (o
+		// non coerente col conteggio finale persistito) non e' riusabile:
+		// numeri e pagine bianche sarebbero calcolati su un'altra
+		// paginazione. pageMapValid verifica gia' la coerenza gutter/banda
+		// quando il gutter e' noto; qui si exige che sia noto.
+		if b == nil || b.ChapterStart != "right" || c.PageMapGutter != 0 {
+			mapToUse = copyTocPageMap(c.PageMap)
+		}
 	}
 
 	var finalPages int
 	var pageMap tocPageMap
-	html, pdf, output, finalPages, pageMap, err = renderPrintCore(vDir, b, c.Trim, c.Pages, c.Bleed, c.OutDir, engine, mapToUse, true)
+	var probeGutter float64
+	var probePages int
+	html, pdf, output, finalPages, pageMap, probeGutter, probePages, err = renderPrintCoreMeasured(vDir, b, c.Trim, c.Pages, c.Bleed, c.OutDir, engine, mapToUse, true)
 	if err != nil {
 		// Pipeline fallita: PDF precedente e .pubcraft-print.json restano
 		// intatti (qui non si scrive nulla) e il candidato è già stato rimosso.
@@ -442,14 +597,29 @@ func buildPrint(vDir string, b *Book, c printConfig) (html, pdf, output string, 
 	if identity.Known && after.Known && fontsCoherentAfterBuild(identity.Fonts, after.Fonts) && !identity.FontsStale && !after.FontsStale {
 		c.RenderStamp = identity.Stamp
 	}
+	prevMap, prevGutter, prevPages := c.PageMap, c.PageMapGutter, c.PageMapPages
 	if len(pageMap) > 0 && c.RenderStamp != "" {
 		c.PageMap = pageMap
 		// lo stamp della mappa include anche le impostazioni che spostano
 		// la paginazione (trim e bleed)
 		c.PageMapStamp = pageMapStampOf(c)
+		c.PageMapGutter = probeGutter
+		c.PageMapPages = probePages
+		if mapsEqual(pageMap, prevMap) {
+			// Cache riusata senza nuova sonda: conserva gutter/conteggio
+			// della sonda originale gia' persistiti.
+			if c.PageMapGutter == 0 {
+				c.PageMapGutter = prevGutter
+			}
+			if c.PageMapPages == 0 {
+				c.PageMapPages = prevPages
+			}
+		}
 	} else {
 		c.PageMap = nil
 		c.PageMapStamp = ""
+		c.PageMapGutter = 0
+		c.PageMapPages = 0
 	}
 	if len(pageMap) > 0 && c.PageMap == nil {
 		output += "Cache indice non salvata: " + cacheSkipReason(identity, after) + "\n"
@@ -460,6 +630,9 @@ func buildPrint(vDir string, b *Book, c printConfig) (html, pdf, output string, 
 		err = atomicWriteFile(filepath.Join(vDir, ".pubcraft-print.json"), data, 0600)
 	}
 	if err == nil {
+		if warn := kdpPageLimitWarning(finalPages); warn != "" && !strings.Contains(output, "828") {
+			output += warn
+		}
 		output += fmt.Sprintf("PDF generato: %s (%d pagine)\n", pdf, finalPages)
 	}
 	return
@@ -522,6 +695,18 @@ func previewPageMap(vDir string, b *Book, trim string, bleed bool, engine, artDi
 	identity := computeRenderIdentity(engine, toolPath, vDir, artDir)
 	if !pageMapValid(c, identity, stamp, trim, bleed) {
 		return nil
+	}
+	if b != nil && b.ChapterStart == "right" {
+		// Anteprima: mai numeri/pagine bianche da una mappa misurata con un
+		// gutter diverso da quello della passata di anteprima (--pages di
+		// preview.go: b.Pages o 200). Senza gutter noto si rinuncia ai numeri.
+		initial := b.Pages
+		if initial <= 0 {
+			initial = 200
+		}
+		if c.PageMapGutter == 0 || c.PageMapGutter != kdpGutter(initial) {
+			return nil
+		}
 	}
 	return copyTocPageMap(c.PageMap)
 }

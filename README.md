@@ -68,7 +68,13 @@ See the [alpha.7 notes](RELEASE_NOTES_1.0.0-alpha.7.md), [alpha.6 notes](RELEASE
     pagenumbers: false   # page numbers in the printed TOC (default: true)
   ```
 
-  Boolean options accept `true/false`, `yes/no`, `on/off` and `1/0`; an empty value, `~` or `null` keeps the default, and an invalid value is an explicit error in both the GUI and the CLI. TOC entries render inline emphasis in HTML, print and EPUB navigation (links stay plain text, so no nested links) and plain text in `toc.ncx`.
+  Boolean options accept `true/false`, `yes/no`, `on/off` and `1/0`; an empty value, `~` or `null` keeps the default, and an invalid value is an explicit error in both the GUI and the CLI.
+
+  In print, `chapterstart: right` starts main chapters on odd (recto) pages, inserting unnumbered blank pages when needed; the default is `any` (chapters start on any page, as before). An invalid value is an explicit error in both the GUI and the CLI:
+
+  ```yaml
+  chapterstart: right   # right = odd page (recto); any = any page (default)
+  ``` TOC entries render inline emphasis in HTML, print and EPUB navigation (links stay plain text, so no nested links) and plain text in `toc.ncx`.
 
   Chapter `type:` values are section-type strings: `chapter`, `dedication`, `epigraph`, `copyright`, `colophon` (alias of `copyright`), `about-author`, `acknowledgments`, `prologue`, `epilogue`, `preface`. The same policy table drives all three TOCs: in print, dedication, epigraph and copyright/colophon are front matter and stay out of the index, while in the EPUB nav.xhtml and toc.ncx they appear. Subheadings are opt-in (`toc.subheads`, default false). An unknown type is reported as a warning and paginated as a normal chapter; the value in `book.yaml` is never rewritten.
 

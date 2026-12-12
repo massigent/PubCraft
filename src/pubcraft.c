@@ -874,6 +874,7 @@ typedef struct {
     char *title, *author, *language, *fmtver, *pkgver, *bookuuid;
     char *style, *opening, *font, *scenebreak, *cover, *trim;
     int pages, bleed;
+    int chapterstart_right; /* book.yaml `chapterstart: right` (default: any) */
     int toc_subheads, toc_pagenumbers; /* config book.yaml `toc:` */
     char *vdir;
     Chapter *chs; size_t nch, capch;
@@ -937,6 +938,15 @@ static int chapter_type_is(const char *t, const char *name) {
 static int type_is_copyright(const char *t) {
     return chapter_type_is(t, "copyright") || chapter_type_is(t, "colophon");
 }
+
+/* Sezioni di frontmatter che in stampa precedono l'indice quando stanno
+ * all'inizio del libro (vedi export_print_book). */
+static int type_is_print_frontmatter(const char *t) {
+    return type_is_copyright(t) || chapter_type_is(t, "dedication") || chapter_type_is(t, "epigraph");
+}
+
+/* Limite KDP per i tascabili: oltre 828 pagine Amazon rifiuta il libro. */
+static int kdp_page_limit_exceeded(int pages) { return pages > 828; }
 
 /* --- Politica degli indici: fonte canonica unica --------------------------
  * Questa tabella è l'unico posto che decide se un tipo di sezione compare
@@ -2353,15 +2363,15 @@ static void list_handle_item(FILE *f, ListState *ls, SegType type, int level, in
 /* Testi fissi (titolo indice, pagina di copyright automatica) per lingua del
  * libro: chiave sulla parte base del codice ("en-US" -> "en"). Lingua assente
  * o non in tabella: ripiego sull'italiano, per non cambiare i libri italiani. */
-typedef struct { const char *code, *toc_title, *rights, *placeholder; } LocalizedBookStrings;
+typedef struct { const char *code, *toc_title, *rights, *placeholder, *landmarks_title, *begin_label; } LocalizedBookStrings;
 static const LocalizedBookStrings LOCALIZED_STRINGS[] = {
-    {"it", "Indice", "Tutti i diritti riservati.", "Prima edizione. (Completa questa pagina prima della stampa.)"},
-    {"en", "Contents", "All rights reserved.", "First edition. (Complete this page before printing.)"},
-    {"fr", "Table des matières", "Tous droits réservés.", "Première édition. (Complétez cette page avant l'impression.)"},
-    {"de", "Inhalt", "Alle Rechte vorbehalten.", "Erste Auflage. (Vervollständigen Sie diese Seite vor dem Druck.)"},
-    {"es", "Índice", "Todos los derechos reservados.", "Primera edición. (Completa esta página antes de imprimir.)"},
-    {"ar", "المحتويات", "جميع الحقوق محفوظة.", "الطبعة الأولى. (أكمل هذه الصفحة قبل الطباعة.)"},
-    {"ja", "目次", "無断転載を禁じます。", "初版。(印刷前にこのページを完成させてください。)"},
+    {"it", "Indice", "Tutti i diritti riservati.", "Prima edizione. (Completa questa pagina prima della stampa.)", "Informazioni", "Inizio"},
+    {"en", "Contents", "All rights reserved.", "First edition. (Complete this page before printing.)", "Information", "Start"},
+    {"fr", "Table des matières", "Tous droits réservés.", "Première édition. (Complétez cette page avant l'impression.)", "Informations", "Début"},
+    {"de", "Inhalt", "Alle Rechte vorbehalten.", "Erste Auflage. (Vervollständigen Sie diese Seite vor dem Druck.)", "Informationen", "Beginn"},
+    {"es", "Índice", "Todos los derechos reservados.", "Primera edición. (Completa esta página antes de imprimir.)", "Información", "Inicio"},
+    {"ar", "المحتويات", "جميع الحقوق محفوظة.", "الطبعة الأولى. (أكمل هذه الصفحة قبل الطباعة.)", "معلومات", "البداية"},
+    {"ja", "目次", "無断転載を禁じます。", "初版。(印刷前にこのページを完成させてください。)", "情報", "開始"},
 };
 static const LocalizedBookStrings *localized_strings_for(const char *language) {
     char base[16];
@@ -2864,11 +2874,11 @@ static int export_epub_book(Book *bk, const char *imgd, const char *outepub, int
         }
         fprintf(fn, "    </ol>\n  </nav>\n");
         fprintf(fn, "  <nav epub:type=\"landmarks\" id=\"landmarks\" hidden=\"\">\n"
-                    "    <h2>Informazioni</h2>\n"
+                    "    <h2>%s</h2>\n"
                     "    <ol>\n"
-                    "      <li><a epub:type=\"toc\" href=\"nav.xhtml\">%s</a></li>\n", loc->toc_title);
-        fprintf(fn, "      <li><a epub:type=\"bodymatter\" href=\"chap%03zu.xhtml\">Inizio</a></li>\n",
-                body_start + 1);
+                    "      <li><a epub:type=\"toc\" href=\"nav.xhtml\">%s</a></li>\n", loc->landmarks_title, loc->toc_title);
+        fprintf(fn, "      <li><a epub:type=\"bodymatter\" href=\"chap%03zu.xhtml\">%s</a></li>\n",
+                body_start + 1, loc->begin_label);
         fprintf(fn, "    </ol>\n  </nav>\n");
         fprintf(fn, "</body>\n</html>\n");
         fclose(fn);
@@ -3327,6 +3337,15 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
             ffFamily, sb_css);
     /* CSS della colonna numeri e dei marcatori: solo quando servono, cosi'
      * l'HTML senza numeri non contiene ne' l'una ne' gli altri. */
+    /* Pagina bianca esplicita (chapterstart: right): pagina nominata senza
+     * numero. Chrome ignora `break-before: right`, quindi le pagine bianche
+     * vengono inserite dal C sulla base della mappa di sonda (vedi sotto);
+     * `@page :blank` copre i motori che creano loro le pagine bianche. */
+    fprintf(f, "@page blankpage { @bottom-center { content: none; } }\n"
+               ".blank-page { page: blankpage; break-before: always; break-after: always; }\n");
+    if (bk->chapterstart_right)
+        fprintf(f, "@page :blank { @bottom-center { content: none; } }\n"
+                   ".chapter { break-before: right; }\n");
     if (show_toc_numbers)
         fprintf(f, ".toc-p { display: table-cell; width: 3em; text-align: right; vertical-align: bottom; white-space: nowrap; font-variant-numeric: lining-nums; }\n");
     if (show_toc_numbers && !have_map)
@@ -3353,6 +3372,48 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
             break;
         }
     }
+    /* Ordine delle pagine iniziali: titolo, copyright (capitolo iniziale
+     * oppure segnaposto), dedica, epigrafe, indice, resto. La sequenza
+     * contigua iniziale di copyright/colophon, dedication, epigraph viene
+     * emessa prima dell'indice, con i copyright per primi; un capitolo di
+     * quel tipo più avanti resta dov'è. Gli id ch%zu non cambiano: e' solo
+     * l'ordine di emissione a cambiare. */
+    size_t lead_front = 0;
+    while (lead_front < bk->nch && type_is_print_frontmatter(bk->chs[lead_front].type)) lead_front++;
+    size_t *print_order = malloc((bk->nch ? bk->nch : 1) * sizeof *print_order);
+    size_t norder = 0;
+    for (size_t i = 0; i < lead_front; i++)
+        if (type_is_copyright(bk->chs[i].type)) print_order[norder++] = i;
+    for (size_t i = 0; i < lead_front; i++)
+        if (!type_is_copyright(bk->chs[i].type)) print_order[norder++] = i;
+    for (size_t i = lead_front; i < bk->nch; i++) print_order[norder++] = i;
+    /* chapterstart: right — pagine bianche esplicite. La mappa di sonda
+     * (have_map) riporta le pagine fisiche senza bianche: scorrendo i
+     * capitoli principali nell'ordine di emissione, se la pagina prevista
+     * (sonda + bianche gia' inserite) e' pari ne inserisco una prima del
+     * capitolo. blank_offset[i] dice di quanto si sposta il capitolo i
+     * nella stampa finale (e quindi come correggere i numeri dell'indice).
+     * Con un motore che supporta davvero `break-before: right` la sonda ha
+     * gia' le pagine dispari: nessun inserimento. Senza mappa (CLI senza
+     * sonda) resta solo il CSS qui sopra. */
+    int *blank_offset = calloc(bk->nch ? bk->nch : 1, sizeof *blank_offset);
+    int *need_blank = calloc(bk->nch ? bk->nch : 1, sizeof *need_blank);
+    if (bk->chapterstart_right && have_map) {
+        int offset = 0;
+        for (size_t pos = 0; pos < norder; pos++) {
+            size_t i = print_order[pos];
+            if (!type_is_print_frontmatter(bk->chs[i].type)) {
+                char key[64];
+                snprintf(key, sizeof key, "ch%zu", i + 1);
+                int pg = 0;
+                if (pgmap_get(pm, npm, key, &pg) && pg > 0 && (pg + offset) % 2 == 0) {
+                    need_blank[i] = 1;
+                    offset++;
+                }
+            }
+            blank_offset[i] = offset;
+        }
+    }
     if (!has_copyright) {
         fprintf(stderr, "avviso: la pagina di copyright e' un segnaposto da completare prima della stampa (nessun capitolo copyright/colophon)\n");
         fprintf(f, "<div class=\"copyright\"><p class=\"noindent\">");
@@ -3361,6 +3422,8 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
         fprint_esc(f, bk->author ? bk->author : "");
         fprintf(f, ". %s<br>%s</p></div>\n", loc->rights, loc->placeholder);
     }
+    for (size_t pos = 0; pos <= bk->nch; pos++) {
+    if (pos == lead_front) {
     fprintf(f, "<div class=\"toc\"><h2>%s</h2>\n", loc->toc_title);
     if (show_toc_numbers) {
         /* righe table-cell: larghezza fissa => aggiungere i numeri non cambia
@@ -3377,7 +3440,7 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
             else fprint_md_toc(f, tocv[k].title);
             fprintf(f, "</a></div>\n"
                        "<div class=\"toc-p\">");
-            if (known) fprintf(f, "%d", pg);
+            if (known) fprintf(f, "%d", pg + blank_offset[tocv[k].ch]);
             fprintf(f, "</div>\n</div>\n");
         }
         fprintf(f, "</div>\n");
@@ -3406,7 +3469,10 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
         fprintf(f, "</ol>\n");
     }
     fprintf(f, "</div>\n");
-    for (size_t i = 0; i < bk->nch; i++) {
+    } /* fine blocco indice: emesso dopo il frontmatter iniziale */
+    if (pos < bk->nch) {
+        size_t i = print_order[pos];
+        if (need_blank[i]) fprintf(f, "<div class=\"blank-page\"></div>\n");
         int is_ded = bk->chs[i].type && !strcmp(bk->chs[i].type, "dedication");
         int is_epi = bk->chs[i].type && !strcmp(bk->chs[i].type, "epigraph");
         int is_auth = bk->chs[i].type && !strcmp(bk->chs[i].type, "about-author");
@@ -3542,7 +3608,9 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
         list_close_all(f, &ls);
         if (in_bq) fprintf(f, "</blockquote>\n");
         fprintf(f, "</div>\n");
-    }
+    } /* if (pos < bk->nch): corpo del capitolo i */
+    } /* for pos: indice inserito in posizione lead_front */
+    free(print_order); free(blank_offset); free(need_blank);
     fprintf(f, "</body>\n</html>\n");
     fclose(f);
     printf("HTML di stampa in %s/print.html (trim %.3fx%.3f in%s, %zu cap., gutter %.3f in per ~%d pag.)\n",
@@ -3613,6 +3681,10 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
         printf("PDF generato con %s: %s\n", how, pdf);
         int real_pages = count_pdf_pages(pdf);
         if (real_pages > 0 && kdp_gutter(real_pages) != gutter) {
+            if (have_map)
+                fprintf(stderr, "avviso: ricalcolo del gutter KDP con una mappa dei numeri di pagina fornita "
+                                "(--toc-pagemap): la mappa e' stata misurata con il gutter precedente, quindi "
+                                "numeri di pagina e pagine bianche (chapterstart: right) possono non essere piu' validi\n");
             if (gutter_recalcs > 0) {
                 printf("Ricalcolo gutter KDP sulle pagine effettive (%d pag., gutter %.3f in anziche' %.3f in)...\n",
                        real_pages, kdp_gutter(real_pages), gutter);
@@ -3625,6 +3697,10 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
                             "(%d pagine, gutter %.3f in); riesegui con --pages aggiornato\n",
                     real_pages, gutter);
         }
+        if (kdp_page_limit_exceeded(real_pages))
+            fprintf(stderr, "avviso: il PDF finale ha %d pagine, oltre il limite di 828 pagine "
+                            "per i tascabili su Amazon KDP: KDP non accetta tascabili oltre 828 pagine\n",
+                    real_pages);
     } else {
         fprintf(stderr, "errore: il motore %s ha fallito la generazione del PDF (rc=%d)\n", how, rc);
         rc = 1;
@@ -4835,6 +4911,19 @@ static int load_vault(const char *vdir, Book *bk) {
             char *v = l + 6;
             clean_yaml_val(v);
             bk->pages = atoi(v);
+        } else if (!in_ch && !strncmp(l, "chapterstart:", 13)) {
+            char *v = l + 13;
+            clean_yaml_val(v);
+            for (char *p = v; *p; p++) *p = (char)tolower((unsigned char)*p);
+            if (!*v || !strcmp(v, "~") || !strcmp(v, "null") || !strcmp(v, "any")) {
+                bk->chapterstart_right = 0; /* default: comportamento attuale */
+            } else if (!strcmp(v, "right")) {
+                bk->chapterstart_right = 1;
+            } else {
+                fprintf(stderr, "errore: chapterstart non valido ('%s'): usa right oppure any "
+                                "(vuoto o null = default any)\n", v);
+                toc_bad = 1; /* stessa via di cleanup/uscita di toc/bleed */
+            }
         } else if (!in_ch && !strncmp(l, "bleed:", 6)) {
             char *v = l + 6;
             clean_yaml_val(v);
@@ -5243,6 +5332,7 @@ static int cmd_info_vault(const char *vdir) {
     if (bk.trim) printf("trim:       %s\n", bk.trim);
     if (bk.pages > 0) printf("pages:      %d\n", bk.pages);
     if (bk.bleed) printf("bleed:      %s\n", bk.bleed ? "true" : "false");
+    if (bk.chapterstart_right) printf("chapterstart: right\n");
     printf("toc:        subheads=%s pagenumbers=%s\n",
            bk.toc_subheads ? "true" : "false",
            bk.toc_pagenumbers ? "true" : "false");
