@@ -2,6 +2,39 @@
 
 PubCraft is pre-release software. Entries describe changes relative to the previous public tag, not a promise of distributor certification or perfect conversion of every manuscript.
 
+## [1.0.0-alpha.8]
+
+### Fixed / added — print, TOC and page numbers
+
+- CLI print builds without a page map no longer leak hidden markers or
+  placeholder TOC numbers; a warning is printed instead (`--toc-probe` is the
+  internal GUI probe option).
+- Fixed book strings (TOC title, rights, copyright placeholder, EPUB
+  landmarks, new-chapter copyright template) follow the book language.
+- Front matter (copyright/dedication/epigraph leading run) prints before the TOC.
+- New `chapterstart: right|any`, `runningheads: true|false` and
+  `frontmatternumbers: roman|none` print options (all off by default).
+- Markdown emphasis in chapter titles (heading, printed TOC, EPUB nav).
+- The measuring pass uses the final KDP gutter band, so TOC numbers and recto
+  blank pages stay correct across band boundaries; duplicate warnings are
+  collapsed; KDP 828-page warning.
+
+### Fixed / added — GUI
+
+- Chapter version-conflict dialog (reload / save as copy / cancel).
+- Deleted-note save race returns 404; notes directory must be inside the vault.
+- Markdown image import: containment, extension and signature checks,
+  unique names. `/api/forget-chapter` is project-guarded; `bleed` uses the
+  shared boolean grammar.
+- Live sync and Watch performance: SSE vault watcher with backoff,
+  chapter-statistics cache, adaptive polling, cached parallel CSS,
+  viewport-only PDF canvases.
+
+### Tests
+
+- New Go unit and real-Chromium PDF end-to-end tests, C checks, CLI test 16
+  and five new browser runners (23 in total).
+
 ## [1.0.0-alpha.7]
 
 ### Fixed — CLI (`src/pubcraft.c`)
