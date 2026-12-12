@@ -875,6 +875,8 @@ typedef struct {
     char *style, *opening, *font, *scenebreak, *cover, *trim;
     int pages, bleed;
     int chapterstart_right; /* book.yaml `chapterstart: right` (default: any) */
+    int runningheads; /* book.yaml `runningheads: true` (default: false) */
+    int frontmatter_roman; /* book.yaml `frontmatternumbers: roman` (default: none) */
     int toc_subheads, toc_pagenumbers; /* config book.yaml `toc:` */
     char *vdir;
     Chapter *chs; size_t nch, capch;
@@ -943,6 +945,17 @@ static int type_is_copyright(const char *t) {
  * all'inizio del libro (vedi export_print_book). */
 static int type_is_print_frontmatter(const char *t) {
     return type_is_copyright(t) || chapter_type_is(t, "dedication") || chapter_type_is(t, "epigraph");
+}
+
+/* Indice del primo capitolo di corpo per la numerazione `frontmatternumbers:
+ * roman`: il primo capitolo senza tipo dichiarato o di tipo `chapter`.
+ * -1 se il libro non ha capitoli di corpo (tutto frontmatter). */
+static int book_body_start_idx(const Book *bk) {
+    for (size_t i = 0; i < bk->nch; i++) {
+        const char *t = bk->chs[i].type;
+        if (!t || !*t || chapter_type_is(t, "chapter")) return (int)i;
+    }
+    return -1;
 }
 
 /* Limite KDP per i tascabili: oltre 828 pagine Amazon rifiuta il libro. */
@@ -1638,6 +1651,77 @@ static void fprint_md_toc(FILE *f, const char *s) {
 /* Voce d'indice in testo puro (toc.ncx): nessun tag, nessun delimitatore. */
 static void fprint_md_plain(FILE *f, const char *s) {
     md_inline(f, s, MD_INLINE_PLAIN);
+}
+
+/* Testo puro (senza tag ne' delimitatori, ma SENZA escape HTML) del titolo:
+ * serve alle stringhe CSS delle testatine, dove `&amp;` resterebbe letterale.
+ * Riusa fprint_md_plain su un file temporaneo e decodifica le quattro
+ * entita' HTML in un'unica passata. Il chiamante libera il risultato. */
+static char *md_plain_dup(const char *s) {
+    FILE *tf = tmpfile();
+    if (!tf) return dupstr("");
+    fprint_md_plain(tf, s ? s : "");
+    if (fflush(tf) != 0) { fclose(tf); return dupstr(""); }
+    long sz = ftell(tf);
+    if (sz < 0) sz = 0;
+    rewind(tf);
+    char *raw = malloc((size_t)sz + 1);
+    if (!raw) { fclose(tf); return dupstr(""); }
+    size_t rd = fread(raw, 1, (size_t)sz, tf);
+    fclose(tf);
+    raw[rd] = 0;
+    char *out = malloc(rd + 1);
+    if (!out) { free(raw); return dupstr(""); }
+    size_t o = 0;
+    for (size_t p = 0; p < rd;) {
+        if (rd - p >= 5 && !strncmp(raw + p, "&amp;", 5)) { out[o++] = '&'; p += 5; }
+        else if (rd - p >= 4 && !strncmp(raw + p, "&lt;", 4)) { out[o++] = '<'; p += 4; }
+        else if (rd - p >= 4 && !strncmp(raw + p, "&gt;", 4)) { out[o++] = '>'; p += 4; }
+        else if (rd - p >= 6 && !strncmp(raw + p, "&quot;", 6)) { out[o++] = '"'; p += 6; }
+        else out[o++] = raw[p++];
+    }
+    out[o] = 0;
+    free(raw);
+    return out;
+}
+
+/* Stringa CSS tra virgolette per i contenuti delle margin box
+ * (`content: "..."`): `\"` e `\\` escapati con backslash, i caratteri non
+ * ASCII e di controllo con escape esadecimale a sei cifre (\\XXXXXX + spazio
+ * terminatore). I byte non validi in UTF-8 diventano U+FFFD. */
+static void fprint_css_string(FILE *f, const char *s) {
+    fputc('"', f);
+    const unsigned char *p = (const unsigned char *)(s ? s : "");
+    while (*p) {
+        unsigned char c = *p;
+        if (c == '"' || c == '\\') { fputc('\\', f); fputc(c, f); p++; continue; }
+        if (c >= 0x20 && c < 0x7f) { fputc(c, f); p++; continue; }
+        uint32_t cp;
+        int len;
+        if ((c & 0xe0) == 0xc0 && (p[1] & 0xc0) == 0x80) {
+            cp = ((uint32_t)(c & 0x1f) << 6) | (uint32_t)(p[1] & 0x3f); len = 2;
+        } else if ((c & 0xf0) == 0xe0 && (p[1] & 0xc0) == 0x80 && (p[2] & 0xc0) == 0x80) {
+            cp = ((uint32_t)(c & 0x0f) << 12) | ((uint32_t)(p[1] & 0x3f) << 6) | (uint32_t)(p[2] & 0x3f); len = 3;
+        } else if ((c & 0xf8) == 0xf0 && (p[1] & 0xc0) == 0x80 && (p[2] & 0xc0) == 0x80 && (p[3] & 0xc0) == 0x80) {
+            cp = ((uint32_t)(c & 0x07) << 18) | ((uint32_t)(p[1] & 0x3f) << 12) | ((uint32_t)(p[2] & 0x3f) << 6) | (uint32_t)(p[3] & 0x3f); len = 4;
+        } else {
+            cp = 0xfffd; len = 1;
+        }
+        fprintf(f, "\\%06X ", (unsigned)cp);
+        p += len;
+    }
+    fputc('"', f);
+}
+
+/* Numero romano in minuscolo (pagine di frontmatter nell'indice). */
+static void fprint_roman(FILE *f, int n) {
+    static const struct { int v; const char *s; } tab[] = {
+        {1000, "m"}, {900, "cm"}, {500, "d"}, {400, "cd"}, {100, "c"},
+        {90, "xc"}, {50, "l"}, {40, "xl"}, {10, "x"}, {9, "ix"},
+        {5, "v"}, {4, "iv"}, {1, "i"},
+    };
+    for (size_t k = 0; k < sizeof tab / sizeof tab[0]; k++)
+        while (n >= tab[k].v) { fputs(tab[k].s, f); n -= tab[k].v; }
 }
 
 /* Stampa paragrafo iniziale avvolgendo il primo carattere alfabetico in <span class="dropcap"> */
@@ -2416,7 +2500,7 @@ static int export_html_book(Book *bk, const char *imgd, const char *outdir) {
         for (size_t k = 0; k < ntoc; k++) {
             if (tocv[k].level != 0) continue;
             fprintf(f, "<li><a href=\"#ch%d\">", tocv[k].ch + 1);
-            fprint_esc(f, tocv[k].title);
+            fprint_md_toc(f, tocv[k].title);
             fprintf(f, "</a>\n");
             int has_subs = 0;
             for (size_t m = k + 1; m < ntoc && tocv[m].level == 1 && tocv[m].ch == tocv[k].ch; m++) {
@@ -2433,7 +2517,7 @@ static int export_html_book(Book *bk, const char *imgd, const char *outdir) {
     }
     for (size_t i = 0; i < bk->nch; i++) {
         fprintf(f, "<section>\n<h2 id=\"ch%zu\">", i + 1);
-        fprint_esc(f, bk->chs[i].title);
+        fprint_md_inline(f, bk->chs[i].title);
         fprintf(f, "</h2>\n");
         ListState ls = {0};
         int in_bq = 0;
@@ -2747,11 +2831,11 @@ static int export_epub_book(Book *bk, const char *imgd, const char *outepub, int
         fprintf(f, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
                    "<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" lang=\"%s\">\n"
                    "<head><title>", lang);
-        fprint_esc(f, bk->chs[c].title);
+        fprint_md_plain(f, bk->chs[c].title);
         fprintf(f, "</title><link rel=\"stylesheet\" href=\"style.css\"/></head>\n<body class=\"%s\">\n", cls);
         if (!is_ded && !is_epi) {
             fprintf(f, "<h2>");
-            fprint_esc(f, bk->chs[c].title);
+            fprint_md_inline(f, bk->chs[c].title);
             fprintf(f, "</h2>\n");
         }
         ListState ls = {0};
@@ -2856,7 +2940,7 @@ static int export_epub_book(Book *bk, const char *imgd, const char *outepub, int
         for (size_t k = 0; k < ntoc; k++) {
             if (tocv[k].level != 0) continue;
             fprintf(fn, "      <li><a href=\"chap%03d.xhtml\">", tocv[k].ch + 1);
-            fprint_esc(fn, tocv[k].title);
+            fprint_md_toc(fn, tocv[k].title);
             fprintf(fn, "</a>\n");
             /* sottocapi annidati sotto il capitolo */
             int has_subs = 0;
@@ -3219,6 +3303,9 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
         fprintf(stderr, "avviso: i numeri di pagina dell'indice richiedono la GUI oppure --toc-pagemap (indice senza numeri)\n");
     TocEntry *tocv = NULL;
     size_t ntoc = book_build_toc(bk, &tocv, bk->toc_subheads, TOC_FMT_PRINT);
+    /* Primo capitolo di corpo (per `frontmatternumbers: roman`): le pagine
+     * prima di lui contano in numeri romani, da lui il corpo riparte da 1. */
+    int body_start_idx = book_body_start_idx(bk);
     double gutter = kdp_gutter(pages);
     double pw = tw + (bleed ? 0.125 : 0), ph = th + (bleed ? 0.25 : 0);
     double m_top = 0.75 + (bleed ? 0.125 : 0);
@@ -3346,6 +3433,65 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
     if (bk->chapterstart_right)
         fprintf(f, "@page :blank { @bottom-center { content: none; } }\n"
                    ".chapter { break-before: right; }\n");
+    /* `frontmatternumbers: roman` (tornata 3): il frontmatter usa i numeri
+     * romani sul contatore fisico; la pagina del titolo (`titlenone`) conta
+     * ma non mostra il numero. Nel corpo il contatore `bodypage`, incrementato
+     * dalla regola @page di ogni pagina di corpo, riparte da 1: Chrome ignora
+     * `counter-reset: page` sugli elementi e lo riapplicherebbe a ogni pagina
+     * se fosse nella regola @page (verificato empiricamente, Chrome 159), il
+     * contatore dedicato invece avanza di pagina in pagina. Le bianche di
+     * `chapterstart: right` usano `blankpage` e non incrementano `bodypage`. */
+    if (bk->frontmatter_roman) {
+        fprintf(f, "@page frontmatter { @bottom-center { content: counter(page, lower-roman); } }\n"
+                   "@page titlenone { @bottom-center { content: none; } @top-center { content: none; } }\n");
+        /* La regola serve anche con le testatine: i capitoli pieni di corpo
+         * usano la propria @page ch<N> (stesso contatore), ma un capitolo
+         * di dedica/epigrafe/copyright dopo l'inizio del corpo prende
+         * `page: bodymatter` e deve incrementare lo stesso contatore. */
+        fprintf(f, "@page bodymatter { counter-increment: bodypage 1; @bottom-center { content: counter(bodypage); } }\n");
+    }
+    /* `runningheads: true` (tornata 3): ogni capitolo "pieno" (non
+     * copyright/dedica/epigrafe) ha una pagina nominata propria `ch<N>`:
+     * a sinistra (verso) l'autore — o il titolo del libro se l'autore e'
+     * vuoto — a destra (recto) il titolo del capitolo in testo puro.
+     * Chrome 159 applica pagine nominate, `:left`/`:right` e le margin box
+     * @top-center (verificato empiricamente), ma NON supporta la
+     * soppressione sulla pagina di apertura del capitolo (`@page ch<N>:first`
+     * e `:nth(1)` sono ignorate): la testatina compare anche in apertura.
+     * Frontmatter e pagine bianche non hanno testatina. Assegnare la pagina
+     * nominata non cambia la paginazione: i capitoli iniziano gia' su una
+     * nuova pagina (`break-before: always`). Con `frontmatternumbers: roman`
+     * la stessa regola @page ch<N> porta anche il numero in basso: contatore
+     * `bodypage` per i capitoli di corpo, romano per quelli di frontmatter. */
+    if (bk->runningheads) {
+        const char *head_author = bk->author;
+        int author_blank = 1;
+        if (head_author)
+            for (const char *p = head_author; *p; p++)
+                if (*p != ' ' && *p != '\t') { author_blank = 0; break; }
+        if (author_blank) head_author = bk->title ? bk->title : "";
+        fprintf(f, "@page frontmatter { @top-center { content: none; } }\n"
+                   "@page blankpage { @top-center { content: none; } }\n");
+        for (size_t i = 0; i < bk->nch; i++) {
+            if (type_is_print_frontmatter(bk->chs[i].type)) continue;
+            fprintf(f, "@page ch%zu {", i + 1);
+            if (bk->frontmatter_roman) {
+                if (body_start_idx >= 0 && (int)i >= body_start_idx)
+                    fprintf(f, " counter-increment: bodypage 1; @bottom-center { content: counter(bodypage); }");
+                else
+                    fprintf(f, " @bottom-center { content: counter(page, lower-roman); }");
+            }
+            fprintf(f, " }\n");
+            fprintf(f, "@page ch%zu:left { @top-center { content: ", i + 1);
+            fprint_css_string(f, head_author);
+            fprintf(f, "; font-size: 9pt; color: #333; } }\n");
+            char *plain = md_plain_dup(bk->chs[i].title);
+            fprintf(f, "@page ch%zu:right { @top-center { content: ", i + 1);
+            fprint_css_string(f, plain);
+            fprintf(f, "; font-size: 9pt; color: #333; } }\n");
+            free(plain);
+        }
+    }
     if (show_toc_numbers)
         fprintf(f, ".toc-p { display: table-cell; width: 3em; text-align: right; vertical-align: bottom; white-space: nowrap; font-variant-numeric: lining-nums; }\n");
     if (show_toc_numbers && !have_map)
@@ -3359,7 +3505,12 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
         fprintf(f, "body, .chapter, .chapter p, p, blockquote, li { font-family: %s !important; }\n", ffFamily);
     }
     fprintf(f, "</style>\n</head>\n<body>\n");
-    fprintf(f, "<div class=\"titlepage\"><h1>");
+    /* Con i numeri romani la pagina del titolo conta ma non mostra il numero:
+     * pagina nominata dedicata senza numero (solo in modalita' roman). */
+    if (bk->frontmatter_roman)
+        fprintf(f, "<div class=\"titlepage\" style=\"page: titlenone\"><h1>");
+    else
+        fprintf(f, "<div class=\"titlepage\"><h1>");
     fprint_esc(f, bk->title ? bk->title : "Senza titolo");
     fprintf(f, "</h1><p style=\"text-align:center;text-indent:0\">");
     fprint_esc(f, bk->author ? bk->author : "");
@@ -3414,6 +3565,36 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
             blank_offset[i] = offset;
         }
     }
+    /* Numeri stampati con `frontmatternumbers: roman`: la mappa resta fisica,
+     * il numero di corpo e' il conteggio delle pagine di corpo (contatore CSS
+     * `bodypage`) fino a quella voce. Le bianche inserite dopo l'inizio del
+     * corpo non incrementano quel contatore, quindi vanno sottratte:
+     * cum_mid_blank[i] conta le bianche dei capitoli di corpo dopo il primo.
+     * Le voci di frontmatter invece prendono il romano della pagina fisica.
+     * Con `chapterstart: right` la logica delle bianche resta sulla parita'
+     * fisica: il primo capitolo di corpo cade su pagina fisica dispari
+     * (con una bianca prima se il frontmatter ha un numero dispari di pagine),
+     * e da li' parita' fisica e parita' del numero stampato coincidono. */
+    int *cum_mid_blank = calloc(bk->nch ? bk->nch : 1, sizeof *cum_mid_blank);
+    int body_final_physical = 0;
+    {
+        int body_pos = -1;
+        for (size_t pos = 0; pos < norder; pos++)
+            if ((int)print_order[pos] == body_start_idx) body_pos = (int)pos;
+        int cum = 0;
+        for (size_t pos = 0; pos < norder; pos++) {
+            size_t i = print_order[pos];
+            if (need_blank[i] && body_pos >= 0 && (int)pos > body_pos) cum++;
+            cum_mid_blank[i] = cum;
+        }
+        if (have_map && body_start_idx >= 0) {
+            char key[64];
+            int pg0 = 0;
+            snprintf(key, sizeof key, "ch%d", body_start_idx + 1);
+            if (pgmap_get(pm, npm, key, &pg0) && pg0 > 0)
+                body_final_physical = pg0 + blank_offset[body_start_idx];
+        }
+    }
     if (!has_copyright) {
         fprintf(stderr, "avviso: la pagina di copyright e' un segnaposto da completare prima della stampa (nessun capitolo copyright/colophon)\n");
         fprintf(f, "<div class=\"copyright\"><p class=\"noindent\">");
@@ -3436,11 +3617,20 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
             int known = have_map && pgmap_get(pm, npm, key, &pg);
             fprintf(f, "<div class=\"toc-item lv%d\">\n"
                        "<div class=\"toc-t\"><a href=\"#%s\">", tocv[k].level, key);
-            if (tocv[k].level == 0) fprint_esc(f, tocv[k].title);
-            else fprint_md_toc(f, tocv[k].title);
+            fprint_md_toc(f, tocv[k].title);
             fprintf(f, "</a></div>\n"
                        "<div class=\"toc-p\">");
-            if (known) fprintf(f, "%d", pg + blank_offset[tocv[k].ch]);
+            if (known) {
+                int fin = pg + blank_offset[tocv[k].ch];
+                if (bk->frontmatter_roman && body_start_idx >= 0 && tocv[k].ch >= body_start_idx) {
+                    int base = body_final_physical > 0 ? body_final_physical - 1 : 0;
+                    fprintf(f, "%d", fin - base - cum_mid_blank[tocv[k].ch]);
+                } else if (bk->frontmatter_roman) {
+                    fprint_roman(f, fin);
+                } else {
+                    fprintf(f, "%d", fin);
+                }
+            }
             fprintf(f, "</div>\n</div>\n");
         }
         fprintf(f, "</div>\n");
@@ -3451,7 +3641,7 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
             toc_anchor_key(key, sizeof key, &tocv[k]);
             if (tocv[k].level == 0) {
                 fprintf(f, "<li><a href=\"#%s\">", key);
-                fprint_esc(f, tocv[k].title);
+                fprint_md_toc(f, tocv[k].title);
                 fprintf(f, "</a>\n");
                 int has_subs = 0;
                 for (size_t m = k + 1; m < ntoc && tocv[m].level == 1 && tocv[m].ch == tocv[k].ch; m++) {
@@ -3485,10 +3675,29 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
         else if (is_auth) cls = "chapter about-author";
         else if (is_ack) cls = "chapter acknowledgments";
 
-        fprintf(f, "<div class=\"%s\" id=\"ch%zu\">", cls, i + 1);
+        /* Pagina nominata del capitolo: solo con le nuove opzioni attive
+         * (a opzioni disattivate l'HTML resta identico a prima). Le
+         * testatine danno a ogni capitolo pieno la sua pagina `ch<N>`;
+         * i numeri romani danno `bodymatter` al corpo e `frontmatter` a
+         * cio' che lo precede (le classi di dedica/epigrafe/copyright
+         * impostano comunque gia' `frontmatter` via CSS). */
+        {
+            char page_buf[32];
+            const char *page_name = NULL;
+            if (bk->runningheads && !type_is_print_frontmatter(bk->chs[i].type)) {
+                snprintf(page_buf, sizeof page_buf, "ch%zu", i + 1);
+                page_name = page_buf;
+            } else if (bk->frontmatter_roman) {
+                page_name = (body_start_idx >= 0 && (int)i >= body_start_idx) ? "bodymatter" : "frontmatter";
+            }
+            if (page_name)
+                fprintf(f, "<div class=\"%s\" id=\"ch%zu\" style=\"page: %s\">", cls, i + 1, page_name);
+            else
+                fprintf(f, "<div class=\"%s\" id=\"ch%zu\">", cls, i + 1);
+        }
         if (!is_ded && !is_epi && !is_copy) {
             fprintf(f, "<h2>");
-            fprint_esc(f, bk->chs[i].title);
+            fprint_md_inline(f, bk->chs[i].title);
             fprintf(f, "</h2>\n");
             /* marcatore nascosto (bianco su bianco, .5pt) per l'estrazione
              * pagina→voce TOC nella passata di esplorazione; viene rimosso
@@ -3610,7 +3819,7 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
         fprintf(f, "</div>\n");
     } /* if (pos < bk->nch): corpo del capitolo i */
     } /* for pos: indice inserito in posizione lead_front */
-    free(print_order); free(blank_offset); free(need_blank);
+    free(print_order); free(blank_offset); free(need_blank); free(cum_mid_blank);
     fprintf(f, "</body>\n</html>\n");
     fclose(f);
     printf("HTML di stampa in %s/print.html (trim %.3fx%.3f in%s, %zu cap., gutter %.3f in per ~%d pag.)\n",
@@ -4924,6 +5133,31 @@ static int load_vault(const char *vdir, Book *bk) {
                                 "(vuoto o null = default any)\n", v);
                 toc_bad = 1; /* stessa via di cleanup/uscita di toc/bleed */
             }
+        } else if (!in_ch && !strncmp(l, "runningheads:", 13)) {
+            char *v = l + 13;
+            clean_yaml_val(v);
+            int bv = 0;
+            int st = yaml_bool_parse(v, &bv);
+            if (st < 0) {
+                fprintf(stderr, "errore: runningheads non valido ('%s'): usa true/false, "
+                                "yes/no, on/off, 1/0 (vuoto o null = default false)\n", v);
+                toc_bad = 1; /* stessa via di cleanup/uscita di toc/bleed */
+            } else if (st > 0) {
+                bk->runningheads = bv;
+            }
+        } else if (!in_ch && !strncmp(l, "frontmatternumbers:", 19)) {
+            char *v = l + 19;
+            clean_yaml_val(v);
+            for (char *p = v; *p; p++) *p = (char)tolower((unsigned char)*p);
+            if (!*v || !strcmp(v, "~") || !strcmp(v, "null") || !strcmp(v, "none")) {
+                bk->frontmatter_roman = 0; /* default: comportamento attuale */
+            } else if (!strcmp(v, "roman")) {
+                bk->frontmatter_roman = 1;
+            } else {
+                fprintf(stderr, "errore: frontmatternumbers non valido ('%s'): usa roman oppure none "
+                                "(vuoto o null = default none)\n", v);
+                toc_bad = 1;
+            }
         } else if (!in_ch && !strncmp(l, "bleed:", 6)) {
             char *v = l + 6;
             clean_yaml_val(v);
@@ -5333,6 +5567,8 @@ static int cmd_info_vault(const char *vdir) {
     if (bk.pages > 0) printf("pages:      %d\n", bk.pages);
     if (bk.bleed) printf("bleed:      %s\n", bk.bleed ? "true" : "false");
     if (bk.chapterstart_right) printf("chapterstart: right\n");
+    if (bk.runningheads) printf("runningheads: true\n");
+    if (bk.frontmatter_roman) printf("frontmatternumbers: roman\n");
     printf("toc:        subheads=%s pagenumbers=%s\n",
            bk.toc_subheads ? "true" : "false",
            bk.toc_pagenumbers ? "true" : "false");

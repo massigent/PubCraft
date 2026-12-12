@@ -182,7 +182,32 @@ func publishPrintPDF(candidate, final string) error {
 // It is used by both the export/Watch pipeline and the ephemeral publication preview pipeline.
 func renderPrintCore(vDir string, b *Book, trim string, pages int, bleed bool, outDir, engine string, cachedMap tocPageMap, allowProbe bool) (html, pdf, output string, finalPages int, pageMap tocPageMap, err error) {
 	html, pdf, output, finalPages, pageMap, _, _, err = renderPrintCoreMeasured(vDir, b, trim, pages, bleed, outDir, engine, cachedMap, allowProbe)
-	return html, pdf, output, finalPages, pageMap, err
+	return html, pdf, dedupeWarningLines(output), finalPages, pageMap, err
+}
+
+// dedupeWarningLines rimuove le righe di avviso identiche ripetute
+// nell'output (le passate di stampa multiple — sonda, numerata,
+// riconvergenze — emettono piu' volte lo stesso avviso della CLI, es.
+// quello della pagina di copyright segnaposto). Contano solo le righe
+// che iniziano con "avviso:": il resto dell'output resta intatto e
+// l'ordine della prima occorrenza e' preservato. La CLI non e' toccata.
+func dedupeWarningLines(output string) string {
+	if output == "" {
+		return output
+	}
+	seen := make(map[string]bool)
+	var sb strings.Builder
+	for _, chunk := range strings.SplitAfter(output, "\n") {
+		key := strings.TrimRight(chunk, "\r\n")
+		if strings.HasPrefix(key, "avviso:") {
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+		}
+		sb.WriteString(chunk)
+	}
+	return sb.String()
 }
 
 // renderPrintCoreMeasured e' renderPrintCore con in piu' gutter e conteggio
@@ -578,6 +603,7 @@ func buildPrint(vDir string, b *Book, c printConfig) (html, pdf, output string, 
 	if err != nil {
 		// Pipeline fallita: PDF precedente e .pubcraft-print.json restano
 		// intatti (qui non si scrive nulla) e il candidato è già stato rimosso.
+		output = dedupeWarningLines(output)
 		return
 	}
 	setLastPrintHTML(vDir, html)
@@ -635,6 +661,7 @@ func buildPrint(vDir string, b *Book, c printConfig) (html, pdf, output string, 
 		}
 		output += fmt.Sprintf("PDF generato: %s (%d pagine)\n", pdf, finalPages)
 	}
+	output = dedupeWarningLines(output)
 	return
 }
 

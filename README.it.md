@@ -74,7 +74,18 @@ Consulta [note alfa 7](RELEASE_NOTES_1.0.0-alpha.7.md), [note alfa 6](RELEASE_NO
 
   ```yaml
   chapterstart: right   # right = pagina dispari (recto); any = qualsiasi pagina (default)
-  ``` Le voci dell'indice rendono corsivo e grassetto in HTML, stampa e navigazione EPUB (i link restano testo, senza link annidati) e testo puro in `toc.ncx`.
+  ```
+
+  Altre due opzioni di stampa, entrambe disattivate di default (un libro esistente stampa esattamente come prima):
+
+  ```yaml
+  runningheads: true         # autore sulle pagine pari, titolo del capitolo sulle dispari (default: false)
+  frontmatternumbers: roman  # frontmatter in numeri romani, corpo che riparte da 1 (default: none)
+  ```
+
+  Con `runningheads: true` le pagine pari (verso) portano il nome dell'autore (o il titolo del libro se l'autore è vuoto) e quelle dispari (recto) il titolo del capitolo corrente in testo puro; frontmatter e pagine bianche non hanno testatina. Con motori che ignorano `@page ...:first` (come Chrome) la testatina compare anche sulla pagina di apertura del capitolo. Con `frontmatternumbers: roman` le pagine iniziali sono numerate i, ii, iii… (la pagina del titolo e le bianche contano ma non mostrano il numero), il corpo riparte da 1 e l'indice stampato mostra i numeri del corpo (romani per le voci di frontmatter). Un valore non valido è un errore esplicito sia in GUI sia in CLI; `runningheads` accetta le stesse forme booleane di `toc:` (`true/false`, `yes/no`, `on/off`, `1/0`).
+
+  Le voci dell'indice rendono corsivo e grassetto in HTML, stampa e navigazione EPUB (i link restano testo, senza link annidati) e testo puro in `toc.ncx`.
 
   I valori di `type:` sono stringhe di tipo di sezione: `chapter`, `dedication`, `epigraph`, `copyright`, `colophon` (alias di `copyright`), `about-author`, `acknowledgments`, `prologue`, `epilogue`, `preface`. La stessa tabella di politica governa tutti e tre gli indici: in stampa dedication, epigraph e copyright/colophon sono frontmatter e restano fuori dall'indice, mentre compaiono in nav.xhtml e toc.ncx dell'EPUB. I sottocapi sono opt-in (`toc.subheads`, default falso). Un tipo sconosciuto produce un avviso e viene impaginato come capitolo normale; il valore in `book.yaml` non viene mai riscritto.
 

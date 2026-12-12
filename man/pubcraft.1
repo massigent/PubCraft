@@ -63,11 +63,26 @@ di pagina calcolati sul PDF reale. Le opzioni si configurano in book.yaml:
     subheads: true|false      # sottocapi (h3) annidati nell'indice (default: false)
     pagenumbers: true|false   # numeri di pagina nell'indice di stampa (default: true)
   chapterstart: right|any     # capitoli su pagina dispari in stampa (default: any)
+  runningheads: true|false    # testatine: autore a sinistra, capitolo a destra (default: false)
+  frontmatternumbers: roman|none # romani nel frontmatter, corpo da 1 (default: none)
 .fi
 Con chapterstart: right i capitoli e le sezioni principali iniziano su
 pagina dispari (recto), con pagine bianche senza numero quando serve;
 any e' il comportamento storico. Un valore non valido e' un errore
 dichiarato sia in CLI sia in GUI.
+Con runningheads: true le pagine pari (verso) portano il nome
+dell'autore (o il titolo del libro se l'autore e' vuoto) e quelle
+dispari (recto) il titolo del capitolo corrente in testo puro;
+frontmatter e pagine bianche non hanno testatina. Con motori che
+ignorano @page ...:first (come Chrome) la testatina compare anche
+sulla pagina di apertura del capitolo. Con frontmatternumbers: roman
+le pagine iniziali sono numerate i, ii, iii... (la pagina del titolo
+e le bianche contano ma non mostrano il numero), il corpo riparte
+da 1 e l'indice stampato mostra i numeri del corpo (romani per le
+voci di frontmatter); none e' il comportamento storico (conteggio
+continuo, frontmatter senza numero di partenza). Entrambe le opzioni
+sono disattivate di default: un libro senza le chiavi stampa come
+prima. Un valore non valido e' un errore esplicito in CLI e GUI.
 I booleani accettano true/false, yes/no, on/off e 1/0 senza distinzione di
 maiuscole; un valore vuoto, ~ o null significa "non impostato" e lascia il
 default. Un valore non valido e' un errore esplicito sia in CLI sia in GUI;

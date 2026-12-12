@@ -120,7 +120,7 @@ function formatMarkdownForBook(raw) {
 const projectMutationPaths = new Set([
   "/api/newchapter", "/api/deletechapter", "/api/reorder", "/api/setstyle",
   "/api/forget-chapter",
-  "/api/setfont", "/api/setopening", "/api/setchapterstart", "/api/setscenebreak", "/api/addcover",
+  "/api/setfont", "/api/setopening", "/api/setchapterstart", "/api/setrunningheads", "/api/setfrontmatternumbers", "/api/setscenebreak", "/api/addcover",
   "/api/delcover", "/api/useasepubcover", "/api/uploadimage",
   "/api/settitle", "/api/setchaptertitle", "/api/note-to-chapter",
 ]);
@@ -296,6 +296,12 @@ const I18N = {
     "typography_section_chapterstart": "Chapter start page",
     "chapterstart_right": "Odd page (recto)",
     "chapterstart_any": "Any page",
+    "typography_section_runningheads": "Running heads",
+    "runningheads_on": "On",
+    "runningheads_off": "Off",
+    "typography_section_frontmatternumbers": "Front matter page numbers",
+    "frontmatternumbers_roman": "Roman, body from 1",
+    "frontmatternumbers_none": "None (continuous)",
     "save_failed": "Save failed",
     "save_failed_msg": "Unable to save current chapter before continuing.\nYour entered text is preserved.",
     "save_failed_change_ch": "Unable to save current chapter. Your entered text has been preserved.\nPlease resolve the error or retry before changing chapter.",
@@ -707,6 +713,12 @@ const I18N = {
     "typography_section_chapterstart": "Pagina iniziale del capitolo",
     "chapterstart_right": "Pagina dispari (recto)",
     "chapterstart_any": "Qualsiasi pagina",
+    "typography_section_runningheads": "Testatine",
+    "runningheads_on": "Attive",
+    "runningheads_off": "Disattivate",
+    "typography_section_frontmatternumbers": "Numeri delle pagine iniziali",
+    "frontmatternumbers_roman": "Romani, corpo da 1",
+    "frontmatternumbers_none": "Nessuno (continuo)",
     "save_failed": "Salvataggio non riuscito",
     "save_failed_msg": "Impossibile salvare il capitolo corrente prima di procedere.\nIl testo inserito è stato preservato.",
     "save_failed_change_ch": "Impossibile salvare il capitolo corrente. Il testo inserito è stato preservato.\nCorreggi l'errore o riprova prima di cambiare capitolo.",
@@ -1109,6 +1121,12 @@ const I18N = {
     "typography_section_chapterstart": "Página inicial del capítulo",
     "chapterstart_right": "Página impar (recto)",
     "chapterstart_any": "Cualquier página",
+    "typography_section_runningheads": "Encabezados",
+    "runningheads_on": "Activados",
+    "runningheads_off": "Desactivados",
+    "typography_section_frontmatternumbers": "Números de las páginas iniciales",
+    "frontmatternumbers_roman": "Romanos, cuerpo desde 1",
+    "frontmatternumbers_none": "Ninguno (continuo)",
     "save_failed": "Error al guardar",
     "save_failed_msg": "No se pudo guardar el capítulo actual antes de continuar.\nEl texto introducido se ha conservado.",
     "save_failed_change_ch": "No se pudo guardar el capítulo actual. El texto introducido se ha conservado.\nCorrige el error o reintenta antes de cambiar de capítulo.",
@@ -1520,6 +1538,12 @@ const I18N = {
     "typography_section_chapterstart": "Première page du chapitre",
     "chapterstart_right": "Page impaire (recto)",
     "chapterstart_any": "N'importe quelle page",
+    "typography_section_runningheads": "En-têtes",
+    "runningheads_on": "Activés",
+    "runningheads_off": "Désactivés",
+    "typography_section_frontmatternumbers": "Numéros des pages liminaires",
+    "frontmatternumbers_roman": "Romains, corps dès 1",
+    "frontmatternumbers_none": "Aucun (continu)",
     "save_failed": "Échec de l'enregistrement",
     "save_failed_msg": "Impossible d'enregistrer le chapitre en cours avant de continuer.\nVotre texte a été préservé.",
     "save_failed_change_ch": "Impossible d'enregistrer le chapitre en cours. Votre texte a été préservé.\nVeuillez corriger l'erreur avant de changer de chapitre.",
@@ -1931,6 +1955,12 @@ const I18N = {
     "typography_section_chapterstart": "Erste Seite des Kapitels",
     "chapterstart_right": "Ungerade Seite (Recto)",
     "chapterstart_any": "Beliebige Seite",
+    "typography_section_runningheads": "Kolumnentitel",
+    "runningheads_on": "Ein",
+    "runningheads_off": "Aus",
+    "typography_section_frontmatternumbers": "Seitenzahlen des Vorspanns",
+    "frontmatternumbers_roman": "Römisch, Text ab 1",
+    "frontmatternumbers_none": "Keine (fortlaufend)",
     "save_failed": "Speichern fehlgeschlagen",
     "save_failed_msg": "Das aktuelle Kapitel konnte nicht gespeichert werden.\nIhr Text wurde erhalten.",
     "save_failed_change_ch": "Das aktuelle Kapitel konnte nicht gespeichert werden. Ihr Text wurde gesichert.\nBitte beheben Sie den Fehler vor dem Kapitelwechsel.",
@@ -2342,6 +2372,12 @@ const I18N = {
     "typography_section_chapterstart": "Primeira página do capítulo",
     "chapterstart_right": "Página ímpar (reto)",
     "chapterstart_any": "Qualquer página",
+    "typography_section_runningheads": "Cabeçalhos",
+    "runningheads_on": "Ativados",
+    "runningheads_off": "Desativados",
+    "typography_section_frontmatternumbers": "Números das páginas iniciais",
+    "frontmatternumbers_roman": "Romanos, corpo a partir de 1",
+    "frontmatternumbers_none": "Nenhum (contínuo)",
     "save_failed": "Falha ao salvar",
     "save_failed_msg": "Não foi possível salvar o capítulo atual antes de continuar.\nSeu texto foi preservado.",
     "save_failed_change_ch": "Não foi possível salvar o capítulo atual. Seu texto foi preservado.\nCorrija o erro antes de mudar de capítulo.",
@@ -2753,6 +2789,12 @@ const I18N = {
     "typography_section_chapterstart": "章节首页",
     "chapterstart_right": "奇数页（右页）",
     "chapterstart_any": "任意页",
+    "typography_section_runningheads": "页眉",
+    "runningheads_on": "开启",
+    "runningheads_off": "关闭",
+    "typography_section_frontmatternumbers": "前置页码",
+    "frontmatternumbers_roman": "罗马数字，本文从1开始",
+    "frontmatternumbers_none": "无（连续）",
     "save_failed": "保存失败",
     "save_failed_msg": "继续操作前无法保存当前章节。\n您输入的内容已完整保留。",
     "save_failed_change_ch": "无法保存当前章节。您输入的内容已完整保留。\n请在更换章节前修复错误或重试。",
@@ -3164,6 +3206,12 @@ const I18N = {
     "typography_section_chapterstart": "章の最初のページ",
     "chapterstart_right": "奇数ページ（右ページ）",
     "chapterstart_any": "任意のページ",
+    "typography_section_runningheads": "ヘッダー",
+    "runningheads_on": "オン",
+    "runningheads_off": "オフ",
+    "typography_section_frontmatternumbers": "前付けのページ番号",
+    "frontmatternumbers_roman": "ローマ数字，本文は1から",
+    "frontmatternumbers_none": "なし（連続）",
     "save_failed": "保存に失敗しました",
     "save_failed_msg": "続行する前に現在の章を保存できませんでした。\n入力されたテキストは保護されています。",
     "save_failed_change_ch": "現在の章を保存できませんでした。入力内容は保護されています。\n章を切り替える前にエラーを解消するか再試行してください。",
@@ -3575,6 +3623,12 @@ const I18N = {
     "typography_section_chapterstart": "Первая страница главы",
     "chapterstart_right": "Нечётная страница (прямая)",
     "chapterstart_any": "Любая страница",
+    "typography_section_runningheads": "Колонтитулы",
+    "runningheads_on": "Включены",
+    "runningheads_off": "Выключены",
+    "typography_section_frontmatternumbers": "Номера начальных страниц",
+    "frontmatternumbers_roman": "Римские, основной текст с 1",
+    "frontmatternumbers_none": "Нет (сплошная)",
     "save_failed": "Ошибка сохранения",
     "save_failed_msg": "Не удалось сохранить текущую главу перед продолжением.\nВведенный текст сохранен.",
     "save_failed_change_ch": "Не удалось сохранить текущую главу. Введенный текст сохранен.\nПожалуйста, устраните ошибку перед сменой главы.",
@@ -3986,6 +4040,12 @@ const I18N = {
     "typography_section_chapterstart": "الصفحة الأولى للفصل",
     "chapterstart_right": "صفحة فردية (يمين)",
     "chapterstart_any": "أي صفحة",
+    "typography_section_runningheads": "الترويسات",
+    "runningheads_on": "مفعّلة",
+    "runningheads_off": "معطّلة",
+    "typography_section_frontmatternumbers": "أرقام الصفحات الأولى",
+    "frontmatternumbers_roman": "أرقام رومانية، ويبدأ المتن من 1",
+    "frontmatternumbers_none": "بدون (مستمر)",
     "save_failed": "فشل الحفظ",
     "save_failed_msg": "تعذر حفظ الفصل الحالي قبل المتابعة.\nتم الحفاظ على النص المكتوب.",
     "save_failed_change_ch": "تعذر حفظ الفصل الحالي. تم الحفاظ على النص.\nيرجى معالجة الخطأ قبل تبديل الفصل.",
@@ -7061,6 +7121,8 @@ function initOpeningMenu() {
   });
   openingLabel();
   initChapterStartMenu();
+  initRunningHeadsMenu();
+  initFrontMatterNumbersMenu();
 }
 
 /* Inizio capitolo in stampa: `chapterstart: right` fa iniziare capitoli e
@@ -7095,6 +7157,67 @@ async function selectChapterStart(id) {
     state.book = res.book;
     renderPreview();
     initChapterStartMenu();
+  } catch (e) {
+    showModal("Errore", String(e), [["Chiudi", hideModal]]);
+  }
+}
+
+/* Testatine in stampa: `runningheads: true` mette l'autore sulle pagine
+ * pari (sinistra) e il titolo del capitolo su quelle dispari (destra). */
+function initRunningHeadsMenu() {
+  const list = $("typographyRunningHeadsItems");
+  if (!list) return;
+  list.innerHTML = "";
+  const cur = !!(state.book && state.book.runningheads);
+  [[false, "runningheads_off"], [true, "runningheads_on"]].forEach(([id, key]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "item" + (cur === id ? " active" : "");
+    b.innerHTML = `<span>${esc(t(key))}</span>` + (cur === id ? ' <span class="check">✓</span>' : "");
+    b.addEventListener("click", () => { hideTypographyMenu(); hideOpeningMenu(); selectRunningHeads(id); });
+    list.appendChild(b);
+  });
+}
+
+async function selectRunningHeads(on) {
+  try {
+    const res = await api("/api/setrunningheads", {
+      method: "POST", body: JSON.stringify({ runningheads: on }),
+    });
+    state.book = res.book;
+    renderPreview();
+    initRunningHeadsMenu();
+  } catch (e) {
+    showModal("Errore", String(e), [["Chiudi", hideModal]]);
+  }
+}
+
+/* Numeri delle pagine iniziali: `frontmatternumbers: roman` numera le
+ * pagine iniziali in romano e fa ripartire il corpo da 1; `none` e' il
+ * comportamento attuale (conteggio continuo, senza numeri nel frontmatter). */
+function initFrontMatterNumbersMenu() {
+  const list = $("typographyFrontMatterItems");
+  if (!list) return;
+  list.innerHTML = "";
+  const cur = (state.book && state.book.frontmatternumbers === "roman") ? "roman" : "none";
+  [["none", "frontmatternumbers_none"], ["roman", "frontmatternumbers_roman"]].forEach(([id, key]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "item" + (cur === id ? " active" : "");
+    b.innerHTML = `<span>${esc(t(key))}</span>` + (cur === id ? ' <span class="check">✓</span>' : "");
+    b.addEventListener("click", () => { hideTypographyMenu(); hideOpeningMenu(); selectFrontMatterNumbers(id); });
+    list.appendChild(b);
+  });
+}
+
+async function selectFrontMatterNumbers(id) {
+  try {
+    const res = await api("/api/setfrontmatternumbers", {
+      method: "POST", body: JSON.stringify({ frontmatternumbers: id }),
+    });
+    state.book = res.book;
+    renderPreview();
+    initFrontMatterNumbersMenu();
   } catch (e) {
     showModal("Errore", String(e), [["Chiudi", hideModal]]);
   }

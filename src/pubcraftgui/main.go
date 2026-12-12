@@ -70,12 +70,18 @@ type Book struct {
 	Bleed      bool   `json:"bleed,omitempty"`
 	// ChapterStart: "" (default, come "any") oppure "right": in stampa i
 	// capitoli principali iniziano su pagina dispari (recto).
-	ChapterStart string            `json:"chapterstart,omitempty"`
-	TotalWords   int               `json:"total_words,omitempty"`
-	TOC          *TocConfig        `json:"toc,omitempty"`
-	Chapters     []Chapter         `json:"chapters"`
-	ExtraFields  map[string]string `json:"extra_fields,omitempty"`
-	extraRaw     map[string]string `json:"-"`
+	ChapterStart string `json:"chapterstart,omitempty"`
+	// RunningHeads: testatine in stampa (autore a sinistra, capitolo a
+	// destra). Default false.
+	RunningHeads bool `json:"runningheads,omitempty"`
+	// FrontMatterNumbers: "" (default, come "none") oppure "roman": le
+	// pagine iniziali sono numerate in romano e il corpo riparte da 1.
+	FrontMatterNumbers string            `json:"frontmatternumbers,omitempty"`
+	TotalWords         int               `json:"total_words,omitempty"`
+	TOC                *TocConfig        `json:"toc,omitempty"`
+	Chapters           []Chapter         `json:"chapters"`
+	ExtraFields        map[string]string `json:"extra_fields,omitempty"`
+	extraRaw           map[string]string `json:"-"`
 	// Warnings raccoglie gli avvisi non bloccanti emersi leggendo book.yaml
 	// (tipi di sezione sconosciuti, opzioni toc ignorate). Non fa parte del
 	// contratto JSON: è memoria di lavoro della richiesta.
@@ -455,7 +461,7 @@ func capitalizeFirst(s string) string {
 
 func isKnownField(k string) bool {
 	switch k {
-	case "title", "author", "language", "style", "opening", "font", "scenebreak", "trim", "pages", "bleed", "chapterstart", "uuid", "cover", "chapters", "toc":
+	case "title", "author", "language", "style", "opening", "font", "scenebreak", "trim", "pages", "bleed", "chapterstart", "runningheads", "frontmatternumbers", "uuid", "cover", "chapters", "toc":
 		return true
 	default:
 		return false
@@ -658,6 +664,12 @@ func writeBookYAMLAtLocked(p string, b *Book) error {
 	}
 	if b.ChapterStart != "" {
 		fmt.Fprintf(&s, "chapterstart: %s\n", b.ChapterStart)
+	}
+	if b.RunningHeads {
+		fmt.Fprint(&s, "runningheads: true\n")
+	}
+	if b.FrontMatterNumbers != "" {
+		fmt.Fprintf(&s, "frontmatternumbers: %s\n", b.FrontMatterNumbers)
 	}
 	if b.UUID != "" {
 		fmt.Fprintf(&s, "uuid: %s\n", yamlScalar(b.UUID))
@@ -5610,6 +5622,55 @@ func apiSetChapterStart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true, "book": b})
 }
 
+func apiSetRunningHeads(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RunningHeads bool `json:"runningheads"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonErr(w, 400, "Richiesta non valida")
+		return
+	}
+	b := loadBook()
+	if b == nil {
+		jsonErr(w, 400, "Nessun libro aperto")
+		return
+	}
+	b.RunningHeads = req.RunningHeads
+	if err := writeBookYAML(b); err != nil {
+		jsonErr(w, 500, "Aggiornamento book.yaml fallito: "+err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "book": b})
+}
+
+func apiSetFrontMatterNumbers(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		FrontMatterNumbers string `json:"frontmatternumbers"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonErr(w, 400, "Richiesta non valida")
+		return
+	}
+	switch req.FrontMatterNumbers {
+	case "", "none", "roman":
+		// ok: "" e "none" sono il default (numerazione continua attuale)
+	default:
+		jsonErr(w, 400, "frontmatternumbers non valido: "+req.FrontMatterNumbers+" (atteso roman oppure none)")
+		return
+	}
+	b := loadBook()
+	if b == nil {
+		jsonErr(w, 400, "Nessun libro aperto")
+		return
+	}
+	b.FrontMatterNumbers = req.FrontMatterNumbers
+	if err := writeBookYAML(b); err != nil {
+		jsonErr(w, 500, "Aggiornamento book.yaml fallito: "+err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "book": b})
+}
+
 func apiSetTitle(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Title string `json:"title"`
@@ -6662,6 +6723,8 @@ func main() {
 	mux.HandleFunc("/api/import-manuscript", apiImportManuscript)
 	mux.HandleFunc("/api/setopening", apiSetOpening)
 	mux.HandleFunc("/api/setchapterstart", apiSetChapterStart)
+	mux.HandleFunc("/api/setrunningheads", apiSetRunningHeads)
+	mux.HandleFunc("/api/setfrontmatternumbers", apiSetFrontMatterNumbers)
 	mux.HandleFunc("/api/uploadimage", apiUploadImage)
 	mux.HandleFunc("/api/recents", apiRecents)
 	mux.HandleFunc("/api/recents/remove", apiRemoveRecent)
@@ -6861,7 +6924,7 @@ func securityMiddleware(next http.Handler) http.Handler {
 		mutatingPrefixes := []string{
 			"/api/save", "/api/newproject", "/api/openat", "/api/mkdir",
 			"/api/import", "/api/addcover", "/api/delcover", "/api/useasepubcover",
-			"/api/setstyle", "/api/setfont", "/api/setscenebreak", "/api/setopening", "/api/setchapterstart",
+			"/api/setstyle", "/api/setfont", "/api/setscenebreak", "/api/setopening", "/api/setchapterstart", "/api/setrunningheads", "/api/setfrontmatternumbers",
 			"/api/importdocx", "/api/import-manuscript", "/api/newchapter", "/api/reorder", "/api/deletechapter",
 			"/api/forget-chapter",
 			"/api/settitle", "/api/setchaptertitle", "/api/note", "/api/delnote", "/api/note-to-chapter",

@@ -688,6 +688,51 @@ grep -q '<h2>Indice</h2>' "$TMP_DIR/v16/out-fallback/print.html" || { echo "FALL
 grep -q 'Tutti i diritti riservati\.' "$TMP_DIR/v16/out-fallback/print.html" || { echo "FALLITO: fallback diritti in italiano assente." >&2; exit 1; }
 echo "  ✔ --toc-probe/--toc-pagemap, avvisi e testi localizzati (en + fallback it)."
 
+# -----------------------------------------------------------------------------
+# Test 17: Markdown inline nei titoli dei capitoli (M1, tornata 3)
+# -----------------------------------------------------------------------------
+echo "[Test 17] Verifica Markdown inline nei titoli di capitolo (stampa, EPUB, NCX)..."
+mkdir -p "$TMP_DIR/v17"
+cat <<EOF > "$TMP_DIR/v17/book.yaml"
+title: "Libro *Intatto*"
+author: "Autore"
+language: "it"
+chapters:
+  - file: "c1.md"
+    id: "c1"
+    title: "Capitolo 1: *Il* titolo **forte**"
+EOF
+printf 'Testo del capitolo.\n' > "$TMP_DIR/v17/c1.md"
+"$BIN" build-print "$TMP_DIR/v17" "$TMP_DIR/v17/out" --trim 6x9 --pages 100 >/dev/null
+"$BIN" build "$TMP_DIR/v17" "$TMP_DIR/v17/out.epub" >/dev/null
+# stampa: h2 e voce d'indice con resa inline, niente asterischi
+if grep -q '\*Il\*\|\*\*forte\*\*' "$TMP_DIR/v17/out/print.html"; then
+    echo "FALLITO: asterischi residui nel titolo di capitolo in stampa." >&2; exit 1
+fi
+grep -q '<h2>Capitolo 1: <em>Il</em> titolo <strong>forte</strong></h2>' "$TMP_DIR/v17/out/print.html" \
+    || { echo "FALLITO: h2 di stampa senza resa inline del titolo." >&2; exit 1; }
+grep -q 'href="#ch1">Capitolo 1: <em>Il</em> titolo <strong>forte</strong>' "$TMP_DIR/v17/out/print.html" \
+    || { echo "FALLITO: voce d'indice di stampa senza resa inline del titolo." >&2; exit 1; }
+# EPUB: h2 reso, <title> xhtml e NCX in testo puro, nav resa
+EPUB17_CH=$(unzip -p "$TMP_DIR/v17/out.epub" OEBPS/chap001.xhtml)
+printf '%s' "$EPUB17_CH" | grep -q '<h2>Capitolo 1: <em>Il</em> titolo <strong>forte</strong></h2>' \
+    || { echo "FALLITO: h2 EPUB senza resa inline del titolo." >&2; exit 1; }
+printf '%s' "$EPUB17_CH" | grep -q '<head><title>Capitolo 1: Il titolo forte</title>' \
+    || { echo "FALLITO: <title> del capitolo EPUB non in testo puro: $EPUB17_CH" >&2; exit 1; }
+EPUB17_NAV=$(unzip -p "$TMP_DIR/v17/out.epub" OEBPS/nav.xhtml)
+printf '%s' "$EPUB17_NAV" | grep -q 'href="chap001.xhtml">Capitolo 1: <em>Il</em> titolo <strong>forte</strong>' \
+    || { echo "FALLITO: voce nav EPUB senza resa inline del titolo." >&2; exit 1; }
+EPUB17_NCX=$(unzip -p "$TMP_DIR/v17/out.epub" OEBPS/toc.ncx)
+printf '%s' "$EPUB17_NCX" | grep -q '<text>Capitolo 1: Il titolo forte</text>' \
+    || { echo "FALLITO: voce NCX non in testo puro." >&2; exit 1; }
+if printf '%s' "$EPUB17_NCX" | grep -q '<em>\|<strong>|\*'; then
+    echo "FALLITO: NCX contiene tag Markdown o asterischi." >&2; exit 1
+fi
+# il titolo del LIBRO resta com'e': asterischi letterali in dc:title
+printf '%s' "$(unzip -p "$TMP_DIR/v17/out.epub" OEBPS/content.opf)" | grep -q '<dc:title>Libro \*Intatto\*</dc:title>' \
+    || { echo "FALLITO: il titolo del libro non deve essere trattato come Markdown." >&2; exit 1; }
+echo "  ✔ titoli di capitolo con Markdown reso (stampa, EPUB, nav) e testo puro dove serve (title, NCX)."
+
 echo "=========================================================="
 echo " TUTTI I TEST DELLA CLI PUBCRAFT SONO STATI SUPERATI CON SUCCESSO! "
 echo "=========================================================="

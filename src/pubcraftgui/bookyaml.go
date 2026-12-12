@@ -219,6 +219,38 @@ func decodeBookYAML(data []byte) (*Book, error) {
 			default:
 				return nil, fmt.Errorf("chapterstart non valido (%q): atteso right oppure any", value)
 			}
+		case "runningheads":
+			// Stessa semantica della CLI (yaml_bool_parse in pubcraft.c):
+			// true/false, yes/no, on/off, 1/0; vuoto, ~ o null = default
+			// false; qualsiasi altro valore e' un errore esplicito.
+			var bv any
+			if err := node.Decode(&bv); err != nil {
+				return nil, fmt.Errorf("runningheads non valido: %w", err)
+			}
+			val, set, err := yamlBool(bv, "runningheads")
+			if err != nil {
+				return nil, err
+			}
+			b.RunningHeads = set && val
+		case "frontmatternumbers":
+			// `frontmatternumbers: roman` numera le pagine iniziali in romano
+			// e fa ripartire il corpo da 1; `none` (e il default: vuoto, ~ o
+			// null) lascia il comportamento attuale. Un altro valore e' un
+			// errore esplicito, come per chapterstart, in GUI e CLI.
+			if node.Tag == "!!null" {
+				b.FrontMatterNumbers = ""
+				break
+			}
+			switch strings.ToLower(strings.TrimSpace(value)) {
+			case "", "~", "null":
+				b.FrontMatterNumbers = ""
+			case "none":
+				b.FrontMatterNumbers = "none"
+			case "roman":
+				b.FrontMatterNumbers = "roman"
+			default:
+				return nil, fmt.Errorf("frontmatternumbers non valido (%q): atteso roman oppure none", value)
+			}
 		default:
 			// ExtraFields conserva il valore decodificato; extraRaw il testo
 			// YAML originale così che numeri e booleani ("5", "yes") non

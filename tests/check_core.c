@@ -289,8 +289,65 @@ static int check_localized_strings(void) {
     return failures ? 1 : 0;
 }
 
+/* M1 (tornata 3): il Markdown inline nei titoli dei capitoli va reso negli
+ * h2 e nelle voci d'indice di tutti i formati; il titolo del LIBRO resta
+ * com'e'. Qui si verifica il percorso HTML (export_html_book), gli altri
+ * (stampa, EPUB xhtml/nav, NCX) sono coperti da tests/test_cli.sh. */
+static int check_chapter_title_markdown(void) {
+    char *tmp = mk_tmpdir();
+    char outdir[PATH_MAX], hp[PATH_MAX];
+    snprintf(outdir, sizeof outdir, "%s/out", tmp);
+    snprintf(hp, sizeof hp, "%s/index.html", outdir);
+    char yml[PATH_MAX], md[PATH_MAX];
+    snprintf(yml, sizeof yml, "%s/book.yaml", tmp);
+    snprintf(md, sizeof md, "%s/c1.md", tmp);
+    FILE *f = fopen(yml, "w");
+    CHECK(f != NULL, "impossibile creare book.yaml di prova");
+    if (!f) { rm_rf_path(tmp); free(tmp); return 1; }
+    fprintf(f,
+            "title: \"Libro *Intatto*\"\n"
+            "author: Autore\n"
+            "language: it\n"
+            "chapters:\n"
+            "- file: c1.md\n"
+            "  id: c1\n"
+            "  title: \"Capitolo 1: *Il* titolo **forte**\"\n");
+    fclose(f);
+    f = fopen(md, "w");
+    CHECK(f != NULL, "impossibile creare capitolo di prova");
+    if (!f) { rm_rf_path(tmp); free(tmp); return 1; }
+    fprintf(f, "Testo.\n");
+    fclose(f);
+    Book bk;
+    int rc = load_vault(tmp, &bk);
+    CHECK(rc == 0, "load_vault ha fallito sul vault M1 (rc=%d)", rc);
+    if (rc == 0) {
+        CHECK(export_html_book(&bk, NULL, outdir) == 0, "export_html_book fallito");
+        size_t n = 0;
+        unsigned char *html = read_file(hp, &n);
+        CHECK(html != NULL, "index.html non leggibile");
+        if (html) {
+            CHECK(strstr((char *)html, "<h2 id=\"ch1\">Capitolo 1: <em>Il</em> titolo <strong>forte</strong></h2>") != NULL,
+                  "h2 HTML non rende il Markdown inline del titolo");
+            CHECK(strstr((char *)html, "href=\"#ch1\">Capitolo 1: <em>Il</em> titolo <strong>forte</strong>") != NULL,
+                  "voce d'indice HTML non rende il Markdown inline del titolo");
+            CHECK(strstr((char *)html, "*Il*") == NULL,
+                  "asterischi residui nel titolo di capitolo HTML");
+            /* il titolo del libro resta com'e' (asterischi letterali) */
+            CHECK(strstr((char *)html, "Libro *Intatto*") != NULL,
+                  "il titolo del libro non deve essere trattato come Markdown");
+            free(html);
+        }
+    }
+    rm_rf_path(tmp);
+    free(tmp);
+    printf("chapter-title-markdown: %s (%d fallimenti)\n", failures ? "FAIL" : "OK", failures);
+    return failures ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
     int rc = check_toc_policy();
+    if (check_chapter_title_markdown() != 0) rc = 1;
     if (check_localized_strings() != 0) rc = 1;
     if (check_roundtrip_and_guards() != 0) rc = 1;
     if (check_loader_unescape() != 0) rc = 1;
