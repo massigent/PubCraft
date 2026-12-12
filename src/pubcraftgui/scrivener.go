@@ -17,12 +17,12 @@ import (
 
 // ScrivenerProject rappresenta la struttura del file .scrivx
 type ScrivenerProject struct {
-	XMLName    xml.Name      `xml:"ScrivenerProject"`
-	Title      string        `xml:"Title,attr"`
-	Author     string        `xml:"Author,attr"`
-	Identifier string        `xml:"Identifier,attr"`
-	Version    string        `xml:"Version,attr"`
-	Binder     ScrivBinder   `xml:"Binder"`
+	XMLName    xml.Name    `xml:"ScrivenerProject"`
+	Title      string      `xml:"Title,attr"`
+	Author     string      `xml:"Author,attr"`
+	Identifier string      `xml:"Identifier,attr"`
+	Version    string      `xml:"Version,attr"`
+	Binder     ScrivBinder `xml:"Binder"`
 }
 
 type ScrivBinder struct {
@@ -30,12 +30,12 @@ type ScrivBinder struct {
 }
 
 type ScrivItem struct {
-	UUID      string        `xml:"UUID,attr"`
-	ID        string        `xml:"ID,attr"`
-	Type      string        `xml:"Type,attr"`
-	Title     string        `xml:"Title"`
-	MetaData  ScrivMeta     `xml:"MetaData"`
-	Children  *ScrivChildren `xml:"Children"`
+	UUID     string         `xml:"UUID,attr"`
+	ID       string         `xml:"ID,attr"`
+	Type     string         `xml:"Type,attr"`
+	Title    string         `xml:"Title"`
+	MetaData ScrivMeta      `xml:"MetaData"`
+	Children *ScrivChildren `xml:"Children"`
 }
 
 type ScrivMeta struct {

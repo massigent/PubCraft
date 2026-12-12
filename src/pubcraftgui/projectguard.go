@@ -16,7 +16,7 @@ func isProjectMutation(method, path string) bool {
 	}
 	clean := filepath.Clean(path)
 	switch clean {
-	case "/api/newchapter", "/api/deletechapter", "/api/reorder", "/api/setstyle",
+	case "/api/newchapter", "/api/deletechapter", "/api/forget-chapter", "/api/reorder", "/api/setstyle",
 		"/api/setfont", "/api/setopening", "/api/setscenebreak", "/api/addcover",
 		"/api/delcover", "/api/useasepubcover", "/api/uploadimage", "/api/settitle",
 		"/api/setchaptertitle", "/api/note-to-chapter", "/api/note", "/api/delnote":

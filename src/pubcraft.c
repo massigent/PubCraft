@@ -2350,6 +2350,33 @@ static void list_handle_item(FILE *f, ListState *ls, SegType type, int level, in
     ls->item_open[cur_idx] = 1;
 }
 
+/* Testi fissi (titolo indice, pagina di copyright automatica) per lingua del
+ * libro: chiave sulla parte base del codice ("en-US" -> "en"). Lingua assente
+ * o non in tabella: ripiego sull'italiano, per non cambiare i libri italiani. */
+typedef struct { const char *code, *toc_title, *rights, *placeholder; } LocalizedBookStrings;
+static const LocalizedBookStrings LOCALIZED_STRINGS[] = {
+    {"it", "Indice", "Tutti i diritti riservati.", "Prima edizione. (Completa questa pagina prima della stampa.)"},
+    {"en", "Contents", "All rights reserved.", "First edition. (Complete this page before printing.)"},
+    {"fr", "Table des matières", "Tous droits réservés.", "Première édition. (Complétez cette page avant l'impression.)"},
+    {"de", "Inhalt", "Alle Rechte vorbehalten.", "Erste Auflage. (Vervollständigen Sie diese Seite vor dem Druck.)"},
+    {"es", "Índice", "Todos los derechos reservados.", "Primera edición. (Completa esta página antes de imprimir.)"},
+    {"ar", "المحتويات", "جميع الحقوق محفوظة.", "الطبعة الأولى. (أكمل هذه الصفحة قبل الطباعة.)"},
+    {"ja", "目次", "無断転載を禁じます。", "初版。(印刷前にこのページを完成させてください。)"},
+};
+static const LocalizedBookStrings *localized_strings_for(const char *language) {
+    char base[16];
+    size_t n = 0;
+    if (language) {
+        for (const char *p = language; *p && *p != '-' && n < sizeof base - 1; p++)
+            base[n++] = (char)tolower((unsigned char)*p);
+    }
+    base[n] = 0;
+    for (size_t i = 0; i < sizeof LOCALIZED_STRINGS / sizeof LOCALIZED_STRINGS[0]; i++)
+        if (!strcmp(LOCALIZED_STRINGS[i].code, base)) return &LOCALIZED_STRINGS[i];
+    return &LOCALIZED_STRINGS[0]; /* italiano */
+}
+
+
 static int export_html_book(Book *bk, const char *imgd, const char *outdir) {
     (void)imgd;
     mkdir_p(outdir);
@@ -2374,7 +2401,8 @@ static int export_html_book(Book *bk, const char *imgd, const char *outdir) {
     {
         TocEntry *tocv = NULL;
         size_t ntoc = book_build_toc(bk, &tocv, bk->toc_subheads, TOC_FMT_HTML);
-        fprintf(f, "<nav class=\"toc\"><h2>Indice</h2>\n<ol>\n");
+        const LocalizedBookStrings *loc = localized_strings_for(bk->language);
+        fprintf(f, "<nav class=\"toc\"><h2>%s</h2>\n<ol>\n", loc->toc_title);
         for (size_t k = 0; k < ntoc; k++) {
             if (tocv[k].level != 0) continue;
             fprintf(f, "<li><a href=\"#ch%d\">", tocv[k].ch + 1);
@@ -2806,14 +2834,15 @@ static int export_epub_book(Book *bk, const char *imgd, const char *outepub, int
     snprintf(navp, sizeof navp, "%s/nav.xhtml", oebps);
     FILE *fn = fopen(navp, "w");
     if (fn) {
+        const LocalizedBookStrings *loc = localized_strings_for(bk->language);
         fprintf(fn, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
                     "<!DOCTYPE html>\n"
                     "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" lang=\"%s\">\n"
-                    "<head><title>Indice</title><link rel=\"stylesheet\" href=\"style.css\"/></head>\n"
+                    "<head><title>%s</title><link rel=\"stylesheet\" href=\"style.css\"/></head>\n"
                     "<body>\n"
                     "  <nav epub:type=\"toc\" id=\"toc\">\n"
-                    "    <h2>Indice</h2>\n"
-                    "    <ol>\n", lang);
+                    "    <h2>%s</h2>\n"
+                    "    <ol>\n", lang, loc->toc_title, loc->toc_title);
         for (size_t k = 0; k < ntoc; k++) {
             if (tocv[k].level != 0) continue;
             fprintf(fn, "      <li><a href=\"chap%03d.xhtml\">", tocv[k].ch + 1);
@@ -2837,7 +2866,7 @@ static int export_epub_book(Book *bk, const char *imgd, const char *outepub, int
         fprintf(fn, "  <nav epub:type=\"landmarks\" id=\"landmarks\" hidden=\"\">\n"
                     "    <h2>Informazioni</h2>\n"
                     "    <ol>\n"
-                    "      <li><a epub:type=\"toc\" href=\"nav.xhtml\">Indice</a></li>\n");
+                    "      <li><a epub:type=\"toc\" href=\"nav.xhtml\">%s</a></li>\n", loc->toc_title);
         fprintf(fn, "      <li><a epub:type=\"bodymatter\" href=\"chap%03zu.xhtml\">Inizio</a></li>\n",
                 body_start + 1);
         fprintf(fn, "    </ol>\n  </nav>\n");
@@ -3157,7 +3186,7 @@ static double kdp_gutter(int pages) {
 
 static int export_print_book(Book *bk, const char *imgd, const char *outdir,
                              double tw, double th, int pages, int bleed, int want_pdf,
-                             const char *pagemap_path, int no_toc_numbers, int gutter_recalcs) {
+                             const char *pagemap_path, int no_toc_numbers, int toc_probe, int gutter_recalcs) {
     (void)imgd;
     mkdir_p(outdir);
 
@@ -3172,6 +3201,12 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
     int have_map = 0;
     if (bk->toc_pagenumbers && pgmap_load(pagemap_path, &pm, &npm) == 0 && npm > 0)
         have_map = 1;
+    /* I numeri nell'indice compaiono solo con una mappa nota o, per la
+     * passata di esplorazione della GUI (--toc-probe), insieme ai marcatori
+     * PCMAP. Senza mappa e senza sonda: indice senza numeri ne' marcatori. */
+    int show_toc_numbers = bk->toc_pagenumbers && (have_map || toc_probe);
+    if (bk->toc_pagenumbers && !have_map && !toc_probe)
+        fprintf(stderr, "avviso: i numeri di pagina dell'indice richiedono la GUI oppure --toc-pagemap (indice senza numeri)\n");
     TocEntry *tocv = NULL;
     size_t ntoc = book_build_toc(bk, &tocv, bk->toc_subheads, TOC_FMT_PRINT);
     double gutter = kdp_gutter(pages);
@@ -3252,9 +3287,7 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
                ".toc-item { display: table-row; }\n"
                ".toc-t { display: table-cell; padding-right: .75em; }\n"
                ".toc-t a { text-decoration: none; color: inherit; }\n"
-               ".toc-p { display: table-cell; width: 3em; text-align: right; vertical-align: bottom; white-space: nowrap; font-variant-numeric: lining-nums; }\n"
                ".toc-item.lv1 .toc-t { padding-left: 1.5em; }\n"
-               ".pgmark { color: #ffffff; font-size: .5pt; position: absolute; }\n"
                ".dedication { page: frontmatter; page-break-before: always; page-break-after: always; text-align: center; padding-top: 2.2in; font-style: italic; }\n"
                ".dedication h2 { display: none; }\n"
                ".dedication p { text-align: center; text-indent: 0; font-size: 11pt; line-height: 1.8; margin-bottom: 0.8em; }\n"
@@ -3292,6 +3325,12 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
                "figcaption { font-size: 9pt; font-style: italic; }\n",
             pw, ph, m_top, m_bot, m_out, gutter, gutter, m_out,
             ffFamily, sb_css);
+    /* CSS della colonna numeri e dei marcatori: solo quando servono, cosi'
+     * l'HTML senza numeri non contiene ne' l'una ne' gli altri. */
+    if (show_toc_numbers)
+        fprintf(f, ".toc-p { display: table-cell; width: 3em; text-align: right; vertical-align: bottom; white-space: nowrap; font-variant-numeric: lining-nums; }\n");
+    if (show_toc_numbers && !have_map)
+        fprintf(f, ".pgmark { color: #ffffff; font-size: .5pt; position: absolute; }\n");
     char fnd_css[PATH_MAX];
     snprintf(fnd_css, sizeof fnd_css, "%s/fonts", outdir);
     emit_font_faces(f, fnd_css);
@@ -3306,23 +3345,24 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
     fprintf(f, "</h1><p style=\"text-align:center;text-indent:0\">");
     fprint_esc(f, bk->author ? bk->author : "");
     fprintf(f, "</p></div>\n");
+    const LocalizedBookStrings *loc = localized_strings_for(bk->language);
     int has_copyright = 0;
     for (size_t i = 0; i < bk->nch; i++) {
-        if (bk->chs[i].type && !strcmp(bk->chs[i].type, "copyright")) {
+        if (type_is_copyright(bk->chs[i].type)) {
             has_copyright = 1;
             break;
         }
     }
     if (!has_copyright) {
+        fprintf(stderr, "avviso: la pagina di copyright e' un segnaposto da completare prima della stampa (nessun capitolo copyright/colophon)\n");
         fprintf(f, "<div class=\"copyright\"><p class=\"noindent\">");
         fprint_esc(f, bk->title ? bk->title : "");
         fprintf(f, " — Copyright &copy; ");
         fprint_esc(f, bk->author ? bk->author : "");
-        fprintf(f, ". Tutti i diritti riservati.<br>"
-                   "Prima edizione. (Completa questa pagina prima della stampa.)</p></div>\n");
+        fprintf(f, ". %s<br>%s</p></div>\n", loc->rights, loc->placeholder);
     }
-    fprintf(f, "<div class=\"toc\"><h2>Indice</h2>\n");
-    if (bk->toc_pagenumbers) {
+    fprintf(f, "<div class=\"toc\"><h2>%s</h2>\n", loc->toc_title);
+    if (show_toc_numbers) {
         /* righe table-cell: larghezza fissa => aggiungere i numeri non cambia
          * la paginazione (tecnica tocBase.css di Vellum) */
         fprintf(f, "<div class=\"toc-list\">\n");
@@ -3387,7 +3427,7 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
             /* marcatore nascosto (bianco su bianco, .5pt) per l'estrazione
              * pagina→voce TOC nella passata di esplorazione; viene rimosso
              * nella passata finale quando la mappa è nota */
-            if (bk->toc_pagenumbers && !have_map)
+            if (show_toc_numbers && !have_map)
                 fprintf(f, "<span class=\"pgmark\">PCMAP-ch%zu-</span>\n", i + 1);
         }
         int first = 1, subn = 0;
@@ -3403,7 +3443,7 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
                 fprintf(f, "<h3 id=\"ch%zu-s%d\">", i + 1, subn);
                 fprint_md_inline(f, s->text ? s->text : "");
                 fprintf(f, "</h3>\n");
-                if (bk->toc_pagenumbers && !have_map && !is_copy && !is_ded && !is_epi)
+                if (show_toc_numbers && !have_map && !is_copy && !is_ded && !is_epi)
                     fprintf(f, "<span class=\"pgmark\">PCMAP-ch%zu-s%d-</span>\n", i + 1, subn);
                 first = 1;
             } else if (s->type == SEG_H3) {
@@ -3578,7 +3618,7 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
                        real_pages, kdp_gutter(real_pages), gutter);
                 free(pm); free(tocv);
                 return export_print_book(bk, imgd, outdir, tw, th, real_pages, bleed, want_pdf,
-                                         pagemap_path, no_toc_numbers, gutter_recalcs - 1);
+                                         pagemap_path, no_toc_numbers, toc_probe, gutter_recalcs - 1);
             }
             /* budget esaurito: la banda oscilla fra due soglie KDP, mi fermo */
             fprintf(stderr, "avviso: il gutter KDP non converge dopo il numero massimo di ricalcoli "
@@ -3612,7 +3652,7 @@ static int is_scene_break(const char *s) {
 
 static int export_print(const char *archive_path, const char *outdir,
                         double tw, double th, int pages, int bleed, int want_pdf,
-                        int no_toc_numbers) {
+                        int no_toc_numbers, int toc_probe) {
     char *tmp = mk_tmpdir();
     Book bk;
     int rc = load_book(archive_path, tmp, &bk);
@@ -3621,7 +3661,7 @@ static int export_print(const char *archive_path, const char *outdir,
         snprintf(imgd, sizeof imgd, "%s/images", outdir);
         copy_images(tmp, imgd);
         resolve_archive_images(&bk, imgd);
-        rc = export_print_book(&bk, imgd, outdir, tw, th, pages, bleed, want_pdf, NULL, no_toc_numbers, 3);
+        rc = export_print_book(&bk, imgd, outdir, tw, th, pages, bleed, want_pdf, NULL, no_toc_numbers, toc_probe, 3);
     }
     rm_rf_path(tmp);
     free(tmp);
@@ -5285,6 +5325,7 @@ static void usage(const char *prog) {
         "opzioni stampa: [--trim 6x9] [--pages N] [--bleed|--no-bleed] [--pdf]\n"
         "                [--toc-pagemap mappa.json] (numeri di pagina dell'indice)\n"
         "                [--no-toc-pagenumbers] (indice senza numeri: nessuna sonda)\n"
+        "                [--toc-probe] (sonda indice per la GUI: marcatori PCMAP)\n"
         "trim KDP: 5x8 5.25x8 5.5x8.5 6x9 7x10 8x10 8.5x8.5 8.5x11\n"
         "indice (book.yaml): toc:\n  subheads: true|false (default false)\n  pagenumbers: true|false (default true)\n",
         VERSION, prog, prog, prog, prog, prog, prog, prog, prog);
@@ -5292,7 +5333,7 @@ static void usage(const char *prog) {
 
 static int parse_print_opts(int argc, char **argv, int start,
                             double *tw, double *th, int *pages, int *bleed, int *want_pdf,
-                            const char **pagemap_path, int *no_toc_numbers) {
+                            const char **pagemap_path, int *no_toc_numbers, int *toc_probe) {
     for (int i = start; i < argc; i++) {
         const char *val = NULL;
         char opt[32];
@@ -5320,6 +5361,8 @@ static int parse_print_opts(int argc, char **argv, int start,
         else if (!strcmp(opt, "--pdf")) *want_pdf = 1;
         else if (!strcmp(opt, "--no-toc-pagenumbers")) {
             if (no_toc_numbers) *no_toc_numbers = 1;
+        } else if (!strcmp(opt, "--toc-probe")) {
+            if (toc_probe) *toc_probe = 1;
         }
         else if (!strcmp(opt, "--toc-pagemap")) {
             if (!val || !val[0]) { fprintf(stderr, "--toc-pagemap richiede un percorso file\n"); return -1; }
@@ -5355,7 +5398,7 @@ static int build_epub(const char *vdir, const char *outepub, int kindle) {
 }
 static int build_print(const char *vdir, const char *outdir,
                        double tw, double th, int pages, int bleed, int want_pdf,
-                       const char *pagemap_path, int no_toc_numbers) {
+                       const char *pagemap_path, int no_toc_numbers, int toc_probe) {
     Book bk;
     if (load_vault(vdir, &bk) != 0) return 1;
     if (ensure_book_uuid(vdir, &bk) != 0) return 1;
@@ -5366,7 +5409,7 @@ static int build_print(const char *vdir, const char *outdir,
     snprintf(fnd, sizeof fnd, "%s/fonts", outdir);
     copy_fonts(vdir, fnd);
     return export_print_book(&bk, imgd, outdir, tw, th, pages, bleed, want_pdf,
-                             pagemap_path, no_toc_numbers, 3);
+                             pagemap_path, no_toc_numbers, toc_probe, 3);
 }
 
 int main(int argc, char **argv) {
@@ -5411,10 +5454,10 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "export-kindle") && argc == 4) return export_epub_impl(argv[2], argv[3], 1);
     if (!strcmp(argv[1], "export-print") && argc >= 4) {
         double tw = 6, th = 9;
-        int pages = 200, bleed = 0, want_pdf = 0, no_toc_numbers = 0;
+        int pages = 200, bleed = 0, want_pdf = 0, no_toc_numbers = 0, toc_probe = 0;
         if (parse_print_opts(argc, argv, 4, &tw, &th, &pages, &bleed, &want_pdf, NULL,
-                             &no_toc_numbers) != 0) return 2;
-        return export_print(argv[2], argv[3], tw, th, pages, bleed, want_pdf, no_toc_numbers);
+                             &no_toc_numbers, &toc_probe) != 0) return 2;
+        return export_print(argv[2], argv[3], tw, th, pages, bleed, want_pdf, no_toc_numbers, toc_probe);
     }
     if (!strcmp(argv[1], "export-md") && argc == 4) return export_md(argv[2], argv[3]);
     if (!strcmp(argv[1], "build") && argc >= 4) {
@@ -5427,12 +5470,12 @@ int main(int argc, char **argv) {
     }
     if (!strcmp(argv[1], "build-print") && argc >= 4) {
         double tw = 6, th = 9;
-        int pages = 200, bleed = 0, want_pdf = 0, no_toc_numbers = 0;
+        int pages = 200, bleed = 0, want_pdf = 0, no_toc_numbers = 0, toc_probe = 0;
         const char *pagemap_path = NULL;
         if (parse_print_opts(argc, argv, 4, &tw, &th, &pages, &bleed, &want_pdf, &pagemap_path,
-                             &no_toc_numbers) != 0) return 2;
+                             &no_toc_numbers, &toc_probe) != 0) return 2;
         return build_print(argv[2], argv[3], tw, th, pages, bleed, want_pdf, pagemap_path,
-                           no_toc_numbers);
+                           no_toc_numbers, toc_probe);
     }
     usage(argv[0]);
     return 2;

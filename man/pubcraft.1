@@ -40,10 +40,12 @@ Esporta l'archivio in HTML e PDF impaginato per la stampa KDP.
 5x8, 5.25x8, 5.5x8.5, 6x9, 7x10, 8x10, 8.5x8.5, 8.5x11.
 .SH OPZIONI STAMPA
 [--trim 6x9] [--pages N] [--bleed|--no-bleed] [--pdf] [--toc-pagemap mappa.json]
-[--no-toc-pagenumbers]
+[--no-toc-pagenumbers] [--toc-probe]
 In stampa l'indice porta i numeri di pagina solo quando la mappa e' nota: con
---toc-pagemap la CLI li applica, altrimenti emette i marcatori nascosti che
-la GUI legge dal PDF. --no-toc-pagenumbers disattiva numeri e marcatori.
+--toc-pagemap la CLI li applica. Senza mappa e senza --toc-probe l'indice e'
+senza numeri ne' marcatori (con un avviso). --toc-probe, usato dalla GUI nella
+passata di esplorazione, emette i marcatori nascosti che la GUI legge dal PDF.
+--no-toc-pagenumbers disattiva numeri e sonda.
 .SH VERIFICA DEL FORMATO DI PAGINA
 Prima di pubblicare, il PDF di stampa viene controllato pagina per pagina
 rispetto al formato richiesto (trim piu' abbondanza, tolleranza 1 punto

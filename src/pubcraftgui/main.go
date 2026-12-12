@@ -2110,13 +2110,127 @@ func isSameFile(path1, path2 string) bool {
 	return os.SameFile(st1, st2)
 }
 
+// --- Importazione immagini Markdown ---------------------------------------
+// Un riferimento locale e' accettato solo se il file risolto (symlink
+// inclusi) resta dentro la cartella sorgente, ha un'estensione immagine nota
+// e la firma del contenuto coerente. I riferimenti rifiutati restano
+// invariati: nessun file esterno viene copiato nel progetto.
+
+// markdownImageExtOK: estensioni immagine ammesse per l'importazione.
+func markdownImageExtOK(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg":
+		return true
+	}
+	return false
+}
+
+// pathWithinDir dice se target (gia' risolto) sta dentro dir (gia' risolta).
+func pathWithinDir(dir, target string) bool {
+	rel, err := filepath.Rel(dir, target)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+// markdownImageContentOK verifica la firma del contenuto: magic bytes (via
+// http.DetectContentType, con controllo esplicito RIFF/WEBP che la libreria
+// non rileva) per i raster, testo con "<svg" per gli SVG.
+func markdownImageContentOK(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	if ext == ".svg" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return false
+		}
+		if len(data) > 65536 {
+			data = data[:65536]
+		}
+		return bytes.Contains(bytes.ToLower(data), []byte("<svg"))
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	header := make([]byte, 512)
+	n, _ := f.Read(header)
+	header = header[:n]
+	if ext == ".webp" {
+		return n >= 12 && string(header[0:4]) == "RIFF" && string(header[8:12]) == "WEBP"
+	}
+	ct := http.DetectContentType(header)
+	switch ext {
+	case ".png":
+		return ct == "image/png"
+	case ".jpg", ".jpeg":
+		return ct == "image/jpeg"
+	case ".gif":
+		return ct == "image/gif"
+	}
+	return false
+}
+
+// copyMarkdownImageUnique copia srcPath in destImages con nome baseName. Se
+// un file con quel nome esiste gia' con contenuto diverso, ne sceglie uno
+// univoco (nome-2.ext, nome-3.ext, ...) e restituisce il nome usato; se il
+// contenuto e' identico riusa il nome esistente.
+func copyMarkdownImageUnique(srcPath, baseName, destImages string) string {
+	data, err := os.ReadFile(srcPath)
+	if err != nil {
+		return ""
+	}
+	ext := filepath.Ext(baseName)
+	stem := strings.TrimSuffix(baseName, ext)
+	name := baseName
+	for i := 2; ; i++ {
+		dst := filepath.Join(destImages, name)
+		existing, err := os.ReadFile(dst)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				return ""
+			}
+			if werr := os.WriteFile(dst, data, 0o644); werr != nil {
+				return ""
+			}
+			return name
+		}
+		if bytes.Equal(existing, data) {
+			return name
+		}
+		name = fmt.Sprintf("%s-%d%s", stem, i, ext)
+	}
+}
+
 func resolveAndCopyMarkdownImages(rawContent, parentDir, destDir string) string {
 	destImages := filepath.Join(destDir, "images")
 	_ = os.MkdirAll(destImages, 0o755)
 
+	realParent, err := filepath.EvalSymlinks(parentDir)
+	if err != nil {
+		return rawContent
+	}
+
+	// Copia preliminare di images/ gia' filtrata: solo file dentro la
+	// sorgente, con estensione e firma valide (niente symlink in uscita).
 	srcImages := filepath.Join(parentDir, "images")
-	if st, err := os.Stat(srcImages); err == nil && st.IsDir() {
-		copyDirFiles(srcImages, destImages)
+	if realSrcImages, err := filepath.EvalSymlinks(srcImages); err == nil && pathWithinDir(realParent, realSrcImages) {
+		if entries, err := os.ReadDir(srcImages); err == nil {
+			for _, e := range entries {
+				if e.IsDir() || !markdownImageExtOK(e.Name()) {
+					continue
+				}
+				real, err := filepath.EvalSymlinks(filepath.Join(srcImages, e.Name()))
+				if err != nil || !pathWithinDir(realParent, real) {
+					continue
+				}
+				if !markdownImageContentOK(real) {
+					continue
+				}
+				_ = copyMarkdownImageUnique(real, e.Name(), destImages)
+			}
+		}
 	}
 
 	locateLocalImage := func(ref string) (string, string) {
@@ -2126,8 +2240,8 @@ func resolveAndCopyMarkdownImages(rawContent, parentDir, destDir string) string 
 		}
 		cleanRef = strings.Split(strings.Split(cleanRef, "?")[0], "#")[0]
 		baseName := filepath.Base(cleanRef)
-		if baseName == "." || baseName == "/" {
-			return "", ""
+		if baseName == "." || baseName == "/" || !markdownImageExtOK(baseName) {
+			return "", baseName
 		}
 		candidates := []string{
 			filepath.Join(parentDir, cleanRef),
@@ -2136,9 +2250,18 @@ func resolveAndCopyMarkdownImages(rawContent, parentDir, destDir string) string 
 			filepath.Join(parentDir, baseName),
 		}
 		for _, cand := range candidates {
-			if st, err := os.Stat(cand); err == nil && !st.IsDir() {
-				return cand, baseName
+			st, err := os.Stat(cand)
+			if err != nil || st.IsDir() {
+				continue
 			}
+			real, err := filepath.EvalSymlinks(cand)
+			if err != nil || !pathWithinDir(realParent, real) {
+				continue
+			}
+			if !markdownImageContentOK(real) {
+				continue
+			}
+			return real, baseName
 		}
 		return "", baseName
 	}
@@ -2154,19 +2277,9 @@ func resolveAndCopyMarkdownImages(rawContent, parentDir, destDir string) string 
 		extra := sub[3]
 		srcPath, baseName := locateLocalImage(ref)
 		if srcPath != "" {
-			dstPath := filepath.Join(destImages, baseName)
-			if !fileExists(dstPath) {
-				data, err := os.ReadFile(srcPath)
-				if err == nil {
-					_ = os.WriteFile(dstPath, data, 0o644)
-				}
+			if destName := copyMarkdownImageUnique(srcPath, baseName, destImages); destName != "" {
+				return fmt.Sprintf("![%s](images/%s%s)", alt, destName, extra)
 			}
-			newRef := "images/" + baseName
-			return fmt.Sprintf("![%s](%s%s)", alt, newRef, extra)
-		}
-		if fileExists(filepath.Join(destImages, baseName)) {
-			newRef := "images/" + baseName
-			return fmt.Sprintf("![%s](%s%s)", alt, newRef, extra)
 		}
 		return m
 	})
@@ -2182,17 +2295,9 @@ func resolveAndCopyMarkdownImages(rawContent, parentDir, destDir string) string 
 		suffix := sub[3]
 		srcPath, baseName := locateLocalImage(ref)
 		if srcPath != "" {
-			dstPath := filepath.Join(destImages, baseName)
-			if !fileExists(dstPath) {
-				data, err := os.ReadFile(srcPath)
-				if err == nil {
-					_ = os.WriteFile(dstPath, data, 0o644)
-				}
+			if destName := copyMarkdownImageUnique(srcPath, baseName, destImages); destName != "" {
+				return prefix + "images/" + destName + suffix
 			}
-			return prefix + "images/" + baseName + suffix
-		}
-		if fileExists(filepath.Join(destImages, baseName)) {
-			return prefix + "images/" + baseName + suffix
 		}
 		return m
 	})
@@ -5614,9 +5719,32 @@ func getNotesDir() (string, error) {
 	if vDir == "" {
 		return "", fmt.Errorf("nessun libro aperto")
 	}
-	nd := filepath.Join(vDir, "notes")
-	if err := os.MkdirAll(nd, 0o755); err != nil {
+	// La cartella notes risolta (symlink inclusi) deve stare dentro il
+	// progetto risolto: un notes/ -> fuori non deve dare accesso in lettura,
+	// scrittura o cancellazione a file esterni tramite gli handler note.
+	// Un symlink che resta dentro il progetto e' invece accettato.
+	realVault, err := filepath.EvalSymlinks(vDir)
+	if err != nil {
 		return "", err
+	}
+	nd := filepath.Join(vDir, "notes")
+	if _, err := os.Lstat(nd); err != nil {
+		if !os.IsNotExist(err) {
+			return "", err
+		}
+		if err := os.MkdirAll(nd, 0o755); err != nil {
+			return "", err
+		}
+	}
+	if st, err := os.Stat(nd); err == nil && !st.IsDir() {
+		return "", fmt.Errorf("notes non e' una cartella")
+	}
+	realNotes, err := filepath.EvalSymlinks(nd)
+	if err != nil {
+		return "", err
+	}
+	if !pathWithinDir(realVault, realNotes) {
+		return "", fmt.Errorf("cartella notes fuori dal progetto")
 	}
 	return nd, nil
 }
@@ -5707,7 +5835,10 @@ func apiListNotes(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		filePath := filepath.Join(nd, e.Name())
+		filePath, ferr := containedFile(nd, e.Name(), false)
+		if ferr != nil {
+			continue
+		}
 		data, err := os.ReadFile(filePath)
 		if err != nil {
 			continue
@@ -5882,7 +6013,11 @@ func apiNoteToChapter(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, 400, "Nessun libro aperto")
 		return
 	}
-	nd := filepath.Join(vDir, "notes")
+	nd, nerr := getNotesDir()
+	if nerr != nil {
+		jsonErr(w, 400, nerr.Error())
+		return
+	}
 	notePath, ferr := containedFile(nd, fileName, false)
 	if ferr != nil {
 		jsonErr(w, 400, "Nome file nota non valido")

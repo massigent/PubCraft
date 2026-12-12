@@ -4,10 +4,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"time"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestExtraNumericBoolPreserved(t *testing.T) {

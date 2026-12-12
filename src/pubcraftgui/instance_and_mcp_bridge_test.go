@@ -116,9 +116,9 @@ func TestMCPBridgeToActiveGUI(t *testing.T) {
 		case "/api/diagnostics/status":
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"session_errors":       0,
-				"has_critical_issue":   false,
-				"recent_errors_count":  0,
+				"session_errors":      0,
+				"has_critical_issue":  false,
+				"recent_errors_count": 0,
 			})
 
 		case "/api/diagnostics/events":

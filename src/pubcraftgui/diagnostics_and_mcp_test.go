@@ -22,10 +22,10 @@ func TestImportSelectedFiles(t *testing.T) {
 
 	// Creiamo 4 file di capitolo
 	files := map[string]string{
-		"01-intro.md":  "# Introduzione\nTesto intro.",
-		"02-cap1.md":   "# Capitolo 1\nTesto cap 1.",
-		"03-cap2.md":   "# Capitolo 2\nTesto cap 2.",
-		"04-bozza.md":  "# Bozza Scartata\nNon includere.",
+		"01-intro.md": "# Introduzione\nTesto intro.",
+		"02-cap1.md":  "# Capitolo 1\nTesto cap 1.",
+		"03-cap2.md":  "# Capitolo 2\nTesto cap 2.",
+		"04-bozza.md": "# Bozza Scartata\nNon includere.",
 	}
 	for fn, c := range files {
 		if err := os.WriteFile(filepath.Join(tmpDir, fn), []byte(c), 0644); err != nil {

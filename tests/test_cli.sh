@@ -636,6 +636,58 @@ grep -q "toc.subheads non valido" "$TMP_DIR/v15/bad.err" \
     || { echo "FALLITO: messaggio d'errore assente o poco chiaro." >&2; cat "$TMP_DIR/v15/bad.err" >&2; exit 1; }
 echo "  ✔ on/off e null accettati, valore non valido rifiutato con messaggio esplicito."
 
+# -----------------------------------------------------------------------------
+# Test 16: --toc-probe / --toc-pagemap e testi fissi nella lingua del libro
+# -----------------------------------------------------------------------------
+echo "[Test 16] Verifica --toc-probe, avvisi indice e testi localizzati..."
+mkdir -p "$TMP_DIR/v16"
+cat <<EOF > "$TMP_DIR/v16/book.yaml"
+title: "Localized"
+author: "Author"
+language: "en"
+chapters:
+  - file: "01.md"
+    id: "c1"
+    title: "Chapter One"
+EOF
+printf 'Body text.\n' > "$TMP_DIR/v16/01.md"
+# senza mappa ne' sonda: indice senza numeri ne' marcatori, avvisi su stderr
+set +e
+"$BIN" build-print "$TMP_DIR/v16" "$TMP_DIR/v16/out" --trim 6x9 --pages 100 >"$TMP_DIR/v16/default.log" 2>"$TMP_DIR/v16/default.err"
+RC16=$?
+set -e
+if [ "$RC16" -ne 0 ]; then echo "FALLITO: build-print senza opzioni deve riuscire (solo avvisi)." >&2; cat "$TMP_DIR/v16/default.err" >&2; exit 1; fi
+if grep -q 'PCMAP-' "$TMP_DIR/v16/out/print.html"; then echo "FALLITO: senza --toc-probe/--toc-pagemap emessi marcatori PCMAP." >&2; exit 1; fi
+if grep -q 'toc-p' "$TMP_DIR/v16/out/print.html"; then echo "FALLITO: senza mappa/sonda presente la colonna numeri (toc-p)." >&2; exit 1; fi
+grep -q "richiedono la GUI oppure --toc-pagemap" "$TMP_DIR/v16/default.err" || { echo "FALLITO: manca l'avviso sui numeri di pagina dell'indice." >&2; cat "$TMP_DIR/v16/default.err" >&2; exit 1; }
+grep -q "segnaposto da completare" "$TMP_DIR/v16/default.err" || { echo "FALLITO: manca l'avviso sulla pagina di copyright segnaposto." >&2; cat "$TMP_DIR/v16/default.err" >&2; exit 1; }
+grep -q '<h2>Contents</h2>' "$TMP_DIR/v16/out/print.html" || { echo "FALLITO: titolo indice in inglese assente in stampa." >&2; exit 1; }
+grep -q 'All rights reserved\.' "$TMP_DIR/v16/out/print.html" || { echo "FALLITO: riga diritti in inglese assente." >&2; exit 1; }
+grep -q 'Complete this page before printing' "$TMP_DIR/v16/out/print.html" || { echo "FALLITO: segnaposto copyright in inglese assente." >&2; exit 1; }
+if grep -q '<h2>Indice</h2>' "$TMP_DIR/v16/out/print.html"; then echo "FALLITO: indice stampa ancora in italiano per un libro en." >&2; exit 1; fi
+# con --toc-probe: marcatori e colonna numeri presenti (passata GUI)
+"$BIN" build-print "$TMP_DIR/v16" "$TMP_DIR/v16/out-probe" --trim 6x9 --pages 100 --toc-probe >/dev/null 2>"$TMP_DIR/v16/probe.err"
+grep -q 'PCMAP-ch1-' "$TMP_DIR/v16/out-probe/print.html" || { echo "FALLITO: --toc-probe non ha emesso i marcatori PCMAP." >&2; exit 1; }
+grep -q '<div class="toc-p">' "$TMP_DIR/v16/out-probe/print.html" || { echo "FALLITO: --toc-probe non ha emesso la colonna numeri." >&2; exit 1; }
+if grep -q "richiedono la GUI oppure --toc-pagemap" "$TMP_DIR/v16/probe.err"; then echo "FALLITO: avviso numeri presente anche con --toc-probe." >&2; exit 1; fi
+# con --toc-pagemap: numeri applicati, nessun marcatore
+printf '{"ch1":7}' > "$TMP_DIR/v16/map.json"
+"$BIN" build-print "$TMP_DIR/v16" "$TMP_DIR/v16/out-map" --trim 6x9 --pages 100 --toc-pagemap "$TMP_DIR/v16/map.json" >/dev/null
+if grep -q 'PCMAP-' "$TMP_DIR/v16/out-map/print.html"; then echo "FALLITO: con --toc-pagemap emessi marcatori PCMAP." >&2; exit 1; fi
+grep -q '<div class="toc-p">7</div>' "$TMP_DIR/v16/out-map/print.html" || { echo "FALLITO: numero di pagina dalla mappa assente." >&2; exit 1; }
+# EPUB: nav.xhtml localizzata, landmark compreso
+"$BIN" build "$TMP_DIR/v16" "$TMP_DIR/v16/out.epub" >/dev/null
+unzip -p "$TMP_DIR/v16/out.epub" OEBPS/nav.xhtml > "$TMP_DIR/v16/nav.xhtml"
+grep -q '<h2>Contents</h2>' "$TMP_DIR/v16/nav.xhtml" || { echo "FALLITO: titolo indice localizzato assente nella nav EPUB." >&2; exit 1; }
+grep -q 'href="nav.xhtml">Contents</a>' "$TMP_DIR/v16/nav.xhtml" || { echo "FALLITO: landmark indice non localizzato nella nav EPUB." >&2; exit 1; }
+if grep -q '>Indice<' "$TMP_DIR/v16/nav.xhtml"; then echo "FALLITO: nav EPUB ancora in italiano per un libro en." >&2; exit 1; fi
+# fallback: lingua non in tabella -> italiano
+sed -i 's/language: "en"/language: "pt"/' "$TMP_DIR/v16/book.yaml"
+"$BIN" build-print "$TMP_DIR/v16" "$TMP_DIR/v16/out-fallback" --trim 6x9 --pages 100 >/dev/null 2>&1
+grep -q '<h2>Indice</h2>' "$TMP_DIR/v16/out-fallback/print.html" || { echo "FALLITO: fallback italiano assente per lingua non in tabella." >&2; exit 1; }
+grep -q 'Tutti i diritti riservati\.' "$TMP_DIR/v16/out-fallback/print.html" || { echo "FALLITO: fallback diritti in italiano assente." >&2; exit 1; }
+echo "  ✔ --toc-probe/--toc-pagemap, avvisi e testi localizzati (en + fallback it)."
+
 echo "=========================================================="
 echo " TUTTI I TEST DELLA CLI PUBCRAFT SONO STATI SUPERATI CON SUCCESSO! "
 echo "=========================================================="

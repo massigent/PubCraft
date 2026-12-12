@@ -794,8 +794,10 @@ func TestSingleMarkdownImportCopiesImagesAndRewritesReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	imgData1 := []byte("PNG_DUMMY_IMAGE_DATA_1")
-	imgData2 := []byte("PNG_DUMMY_IMAGE_DATA_2")
+	// Firme PNG valide (l'importazione verifica i magic bytes): il resto
+	// del contenuto resta distinto tra le due immagini.
+	imgData1 := append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, []byte("PNG_DUMMY_IMAGE_DATA_1")...)
+	imgData2 := append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, []byte("PNG_DUMMY_IMAGE_DATA_2")...)
 	if err := os.WriteFile(filepath.Join(srcDir, "images", "photo.png"), imgData1, 0644); err != nil {
 		t.Fatal(err)
 	}

@@ -249,6 +249,10 @@ func renderPrintCore(vDir string, b *Book, trim string, pages int, bleed bool, o
 			} else if !numbering {
 				// indice senza numeri: nessuna colonna vuota, nessun marcatore
 				args = append(args, "--no-toc-pagenumbers")
+			} else {
+				// passata di esplorazione: la CLI emette i marcatori PCMAP
+				// solo con --toc-probe (senza, l'indice sarebbe senza numeri)
+				args = append(args, "--toc-probe")
 			}
 			var out string
 			out, cerr := runTool(exec.Command(toolPath, args...))

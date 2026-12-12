@@ -254,8 +254,32 @@ static int check_loader_unescape(void) {
     return failures ? 1 : 0;
 }
 
+static int check_localized_strings(void) {
+    const LocalizedBookStrings *it = localized_strings_for("it");
+    CHECK(it && !strcmp(it->toc_title, "Indice"), "it: titolo indice atteso 'Indice'");
+    CHECK(it && !strcmp(it->rights, "Tutti i diritti riservati."), "it: diritti attesi invariati");
+    CHECK(it && strstr(it->placeholder, "Completa questa pagina") != NULL, "it: segnaposto invariato");
+    const LocalizedBookStrings *en = localized_strings_for("en-US");
+    CHECK(en && !strcmp(en->toc_title, "Contents"), "en-US: titolo atteso 'Contents', ottenuto '%s'", en ? en->toc_title : "(null)");
+    CHECK(en && !strcmp(en->rights, "All rights reserved."), "en-US: diritti attesi in inglese");
+    CHECK(en && strstr(en->placeholder, "Complete this page") != NULL, "en-US: segnaposto in inglese");
+    CHECK(localized_strings_for("fr") && !strcmp(localized_strings_for("fr")->toc_title, "Table des matières"), "fr: titolo indice");
+    CHECK(localized_strings_for("de") && !strcmp(localized_strings_for("de")->toc_title, "Inhalt"), "de: titolo indice");
+    CHECK(localized_strings_for("es") && !strcmp(localized_strings_for("es")->toc_title, "Índice"), "es: titolo indice");
+    CHECK(localized_strings_for("ar") && !strcmp(localized_strings_for("ar")->toc_title, "المحتويات"), "ar: titolo indice");
+    CHECK(localized_strings_for("ja") && !strcmp(localized_strings_for("ja")->toc_title, "目次"), "ja: titolo indice");
+    /* fallback: lingua assente o non in tabella -> italiano */
+    CHECK(localized_strings_for(NULL) == it, "fallback NULL atteso italiano");
+    CHECK(localized_strings_for("") == it, "fallback vuoto atteso italiano");
+    CHECK(localized_strings_for("pt-BR") == it, "fallback pt atteso italiano");
+    CHECK(localized_strings_for("xx") == it, "fallback xx atteso italiano");
+    printf("localized-strings: %s (%d fallimenti)\n", failures ? "FAIL" : "OK", failures);
+    return failures ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
     int rc = check_toc_policy();
+    if (check_localized_strings() != 0) rc = 1;
     if (check_roundtrip_and_guards() != 0) rc = 1;
     if (check_loader_unescape() != 0) rc = 1;
     if (argc < 2) return rc;
