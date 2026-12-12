@@ -96,8 +96,12 @@ chapters:
 
     page.on('pageerror', err => console.log('PAGE ERROR:', err));
     await page.setViewport({ width: 1280, height: 800 });
-    await page.goto(url, { waitUntil: 'networkidle0' });
-    await wait(400);
+    // SSE deliberately keeps a request open: assert application readiness,
+    // not networkidle0 (which cannot occur with a healthy event stream).
+    await page.goto(url, { waitUntil: 'load' });
+    await page.waitForFunction(() => state?.book?.chapters?.length === 3 &&
+      document.querySelectorAll('#chapterList .move-up').length === 3 && !isLoadingChapter &&
+      currentFile === state.book.chapters[0].file);
 
     console.log('[Test 1] Verifica presenza frecce su/giù nella barra laterale...');
     const upBtns = await page.$$eval('#chapterList .move-up', els => els.map(e => e.disabled));

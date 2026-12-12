@@ -6,15 +6,18 @@ const { spawn } = require('child_process');
 const { trackGui, stopGui, releaseBrowser } = require('./cleanup.cjs');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const net = require('net');
 const assert = require('assert');
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const SETTLE = 2600; // poll 400ms + debounce 700ms + margine
+// Max subscribed scan interval (2s) + refresh debounce (700ms), with a
+// scheduling margin. Wait for the actual state instead of sleeping this long.
+const SYNC_WAIT = { polling: 100, timeout: 5000 };
 
 (async () => {
   const root = path.resolve(__dirname, '..');
-  const tmp = fs.mkdtempSync(path.join('/tmp', 'pubcraft-sync-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pubcraft-sync-'));
   const vault = path.join(tmp, 'testbook');
   fs.mkdirSync(vault);
 
@@ -80,8 +83,9 @@ chapters:
 
     page.on('pageerror', err => console.log('PAGE ERROR:', err));
     await page.setViewport({ width: 1280, height: 900 });
-    await page.goto(url, { waitUntil: 'networkidle0' });
-    await wait(600);
+    await page.goto(url, { waitUntil: 'load' });
+    await page.waitForFunction(() => document.querySelectorAll('#chapterList li').length === 2 &&
+      currentFile === '01.md' && !isLoadingChapter, SYNC_WAIT);
 
     console.log('[Test 1] Stato iniziale: solo i capitoli di book.yaml...');
     assert.deepStrictEqual(await listFiles(page), ['01.md', '02.md'], 'Devono esserci i 2 capitoli iniziali');
@@ -89,7 +93,7 @@ chapters:
 
     console.log('[Test 2] Aggiungo un file .md nella cartella mentre PubCraft è aperto...');
     fs.writeFileSync(path.join(vault, '03.md'), chapter('id-03', 'Terzo aggiunto a mano'));
-    await wait(SETTLE);
+    await page.waitForSelector('#chapterList li[data-file="03.md"]', { timeout: SYNC_WAIT.timeout });
 
     assert.deepStrictEqual(await listFiles(page), ['01.md', '02.md', '03.md'],
       'Il nuovo file deve comparire in fondo senza ricaricare la pagina');
@@ -100,7 +104,7 @@ chapters:
 
     console.log('[Test 3] Rinomino 02.md fuori da PubCraft (stesso id front-matter)...');
     fs.renameSync(path.join(vault, '02.md'), path.join(vault, '02-capitolo-secondo.md'));
-    await wait(SETTLE);
+    await page.waitForSelector('#chapterList li[data-file="02-capitolo-secondo.md"]', { timeout: SYNC_WAIT.timeout });
 
     const afterRename = await listFiles(page);
     assert.deepStrictEqual(afterRename, ['01.md', '02-capitolo-secondo.md', '03.md'],
@@ -113,7 +117,7 @@ chapters:
 
     console.log('[Test 4] Cancello 01.md fuori da PubCraft...');
     fs.unlinkSync(path.join(vault, '01.md'));
-    await wait(SETTLE);
+    await page.waitForSelector('#chapterList li[data-file="01.md"] .ch-missing', { timeout: SYNC_WAIT.timeout });
 
     const afterDelete = await listFiles(page);
     assert.deepStrictEqual(afterDelete, ['01.md', '02-capitolo-secondo.md', '03.md'],
@@ -126,7 +130,7 @@ chapters:
 
     console.log('[Test 5] Rimozione esplicita della voce orfana (✕)...');
     await page.click('#chapterList li[data-file="01.md"] .x');
-    await wait(900);
+    await page.waitForFunction(() => !document.querySelector('#chapterList li[data-file="01.md"]'), SYNC_WAIT);
 
     assert.deepStrictEqual(await listFiles(page), ['02-capitolo-secondo.md', '03.md'],
       'La voce orfana deve sparire dopo la rimozione esplicita');
@@ -135,7 +139,7 @@ chapters:
 
     console.log('[Test 6] Aggiungo un file senza front-matter (titolo dal primo heading)...');
     fs.writeFileSync(path.join(vault, '04-ultimo.md'), '# Ultimo capitolo\n\nSolo corpo, niente front-matter.\n');
-    await wait(SETTLE);
+    await page.waitForSelector('#chapterList li[data-file="04-ultimo.md"]', { timeout: SYNC_WAIT.timeout });
 
     assert.deepStrictEqual(await listFiles(page), ['02-capitolo-secondo.md', '03.md', '04-ultimo.md'],
       'Anche i file senza front-matter devono essere accodati');
@@ -145,12 +149,12 @@ chapters:
 
     console.log('[Test 7] Modifico dall\'esterno il capitolo aperto nell\'editor...');
     await page.click('#chapterList li[data-file="03.md"]');
-    await wait(700);
+    await page.waitForFunction(() => currentFile === '03.md' && !isLoadingChapter, SYNC_WAIT);
     const beforeExternal = await page.$eval('#ta', el => el.value);
     assert(beforeExternal.includes('Testo del capitolo Terzo aggiunto a mano'), 'Il capitolo deve essere aperto nell\'editor');
 
     fs.writeFileSync(path.join(vault, '03.md'), chapter('id-03', 'Terzo aggiunto a mano') + '\nRiga aggiunta con un editor esterno.\n');
-    await wait(SETTLE);
+    await page.waitForFunction(() => document.getElementById('ta').value.includes('Riga aggiunta con un editor esterno.'), SYNC_WAIT);
 
     const afterExternal = await page.$eval('#ta', el => el.value);
     assert(afterExternal.includes('Riga aggiunta con un editor esterno.'),

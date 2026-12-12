@@ -5160,44 +5160,132 @@ async function reloadOpenChapterIfChanged() {
   }
 }
 
+let appSyncTimer = null;
+let appSyncEvents = null;
+let appSyncConnected = false;
+let appSyncBusy = false;
+let appSyncAgain = false;
+let appSyncFallbackDelay = 400;
+let appSyncPaused = false;
+let appSyncController = null;
+let appSyncGeneration = 0;
+
+function scheduleAppSync(delay) {
+  clearTimeout(appSyncTimer);
+  appSyncTimer = null;
+  if (document.hidden || appSyncPaused) return;
+  if (appSyncBusy) {
+    appSyncAgain = true;
+    return;
+  }
+  appSyncTimer = setTimeout(syncVaultFingerprint, delay);
+}
+
+function connectAppSyncEvents() {
+  if (appSyncEvents || document.hidden || appSyncPaused || typeof EventSource === "undefined") return;
+  let events;
+  try {
+    events = new EventSource("/api/watch/events");
+  } catch (_) {
+    return; // A blocked/unavailable stream must not disable polling or startup.
+  }
+  appSyncEvents = events;
+  events.addEventListener("open", () => {
+    if (appSyncEvents !== events) return;
+    appSyncConnected = true;
+    scheduleAppSync(0); // Also reconcile changes missed during disconnection.
+  });
+  events.addEventListener("change", () => {
+    if (appSyncEvents !== events) return;
+    appSyncFallbackDelay = 400;
+    scheduleAppSync(0);
+  });
+  events.onerror = () => {
+    if (appSyncEvents !== events) return;
+    appSyncConnected = false;
+    scheduleAppSync(1000); // EventSource reconnects; polling remains a fallback.
+  };
+}
+
+async function syncVaultFingerprint() {
+  appSyncTimer = null;
+  if (document.hidden || appSyncPaused) return;
+  if (appSyncBusy) {
+    appSyncAgain = true;
+    return;
+  }
+  appSyncBusy = true;
+  const generation = appSyncGeneration;
+  const controller = new AbortController();
+  appSyncController = controller;
+  try {
+    if (isBuilding || isProjectSwitching) return;
+    const currentVault = (state && state.vault) || "";
+    const prevModTime = (state && state.vaultModTime) || "";
+    const headers = currentVault ? { "X-PubCraft-Vault": currentVault } : {};
+    const res = await fetch("/api/vault-fingerprint", { headers, signal: controller.signal });
+    if (!res.ok) throw new Error("Fingerprint unavailable");
+    const data = await res.json();
+    // A response started before a transition must not restore the old project.
+    if (generation !== appSyncGeneration || document.hidden || appSyncPaused || isProjectSwitching || currentVault !== ((state && state.vault) || "")) return;
+    if (data && data.vault) {
+      if (currentVault && data.vault === currentVault) {
+        if (prevModTime && data.vaultModTime && data.vaultModTime !== prevModTime) {
+          markPublicationPreviewStale();
+          scheduleVaultRefresh();
+        }
+        state.vaultModTime = data.vaultModTime;
+      } else if (data.vault !== currentVault) {
+        if (dirty && !(await flushSave())) return;
+        await refreshState();
+      }
+    } else if (currentVault) {
+      if (dirty && !(await flushSave())) return;
+      await refreshState();
+    }
+  } catch (_) {
+    // Do not discard state or drafts when the local server is unavailable.
+  } finally {
+    if (appSyncController === controller) appSyncController = null;
+    appSyncBusy = false;
+    const delay = appSyncAgain ? 80 : (appSyncConnected ? 10000 : appSyncFallbackDelay);
+    appSyncAgain = false;
+    if (!appSyncConnected) appSyncFallbackDelay = Math.min(appSyncFallbackDelay * 2, 4000);
+    scheduleAppSync(delay);
+  }
+}
+
+function suspendAppSync() {
+  appSyncPaused = true;
+  appSyncGeneration++;
+  clearTimeout(appSyncTimer);
+  appSyncTimer = null;
+  if (appSyncController) appSyncController.abort();
+  if (appSyncEvents) appSyncEvents.close();
+  appSyncEvents = null;
+  appSyncConnected = false;
+}
+
+function resumeAppSync() {
+  appSyncPaused = false;
+  appSyncFallbackDelay = 400;
+  connectAppSyncEvents();
+  scheduleAppSync(0);
+}
+
 function startAppWatchSync() {
   if (appPollStarted) return;
   appPollStarted = true;
-  setTimeout(() => {
-    setInterval(async () => {
-      if (!isBuilding && !isProjectSwitching) {
-        const currentVault = (state && state.vault) || "";
-        const prevModTime = (state && state.vaultModTime) || "";
-        try {
-          const headers = currentVault ? { "X-PubCraft-Vault": currentVault } : {};
-          const res = await fetch("/api/vault-fingerprint", { headers });
-          if (res.ok) {
-            const data = await res.json();
-            if (data && data.vault) {
-              if (currentVault && data.vault === currentVault) {
-                if (prevModTime && data.vaultModTime && data.vaultModTime !== prevModTime) {
-                  markPublicationPreviewStale();
-                  scheduleVaultRefresh();
-                }
-                state.vaultModTime = data.vaultModTime;
-              } else if (data.vault !== currentVault) {
-                // Il libro/vault è cambiato sul server (es. da pubcraft_open_book via MCP)
-                if (dirty) {
-                  await flushSave();
-                }
-                await refreshState();
-              }
-            } else if (!data || !data.vault) {
-              if (currentVault) {
-                state.vault = "";
-                await refreshState();
-              }
-            }
-          }
-        } catch (_) {}
-      }
-    }, 400);
-  }, 800);
+  connectAppSyncEvents();
+  scheduleAppSync(800);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) suspendAppSync();
+    else resumeAppSync();
+  });
+  window.addEventListener("pagehide", suspendAppSync);
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) resumeAppSync();
+  });
 }
 
 async function refreshState() {
@@ -5993,24 +6081,64 @@ const PREVIEW_BASE = `
     background: #efe9dd; padding: 1px 5px; border-radius: 4px; }
 `;
 
+const styleCssResponseCache = new Map();
+const styleCssInflight = new Map();
+const STYLE_CSS_CACHE_LIMIT = 32;
+let styleCssGeneration = 0;
+
+function fetchStyleCssText(url, cacheable = true) {
+  if (cacheable && styleCssResponseCache.has(url)) {
+    const text = styleCssResponseCache.get(url);
+    styleCssResponseCache.delete(url);
+    styleCssResponseCache.set(url, text);
+    return Promise.resolve(text);
+  }
+  if (cacheable) {
+    const pending = styleCssInflight.get(url);
+    if (pending) return pending;
+  }
+  const request = (async () => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("CSS request failed: " + res.status);
+    return res.text();
+  })();
+  if (!cacheable) return request;
+  styleCssInflight.set(url, request);
+  request.then((text) => {
+    styleCssInflight.delete(url);
+    styleCssResponseCache.delete(url);
+    styleCssResponseCache.set(url, text);
+    while (styleCssResponseCache.size > STYLE_CSS_CACHE_LIMIT) {
+      styleCssResponseCache.delete(styleCssResponseCache.keys().next().value);
+    }
+  }, () => {
+    styleCssInflight.delete(url);
+  });
+  return request;
+}
+
 async function refreshStyle() {
+  const generation = ++styleCssGeneration;
+  const vault = (state && state.vault) || "";
   const id = state.book && state.book.style ? state.book.style : "classico";
-  if (id === "classico") { styleCssText = ""; } else {
-    try {
-      styleCssText = await (await fetch("/api/stylecss?id=" + encodeURIComponent(id))).text();
-    } catch { styleCssText = ""; }
-  }
   const f = state.book && state.book.font ? state.book.font : "";
-  if (!f) { bodyFontCssText = ""; } else {
-    try {
-      bodyFontCssText = await (await fetch("/api/fontcss?family=" + encodeURIComponent(f))).text();
-    } catch { bodyFontCssText = ""; }
-  }
   // ornamento di scena (default: asterischi)
   const sb = state.book && state.book.scenebreak ? state.book.scenebreak : "asterischi";
-  try {
-    sceneBreakCssText = await (await fetch("/api/scenebreakcss?id=" + encodeURIComponent(sb))).text();
-  } catch { sceneBreakCssText = ""; }
+  // "custom" is the vault's style.css (server-side cssFor): never memoize or
+  // deduplicate it, or a vault switch / external edit would serve stale CSS.
+  const stylePromise = id === "classico"
+    ? Promise.resolve("")
+    : fetchStyleCssText("/api/stylecss?id=" + encodeURIComponent(id), id !== "custom").catch(() => "");
+  const fontPromise = !f
+    ? Promise.resolve("")
+    : fetchStyleCssText("/api/fontcss?family=" + encodeURIComponent(f)).catch(() => "");
+  const sceneBreakPromise = fetchStyleCssText("/api/scenebreakcss?id=" + encodeURIComponent(sb)).catch(() => "");
+  const [styleText, fontText, sceneBreakText] = await Promise.all([stylePromise, fontPromise, sceneBreakPromise]);
+  if (generation !== styleCssGeneration) return;
+  if (((state && state.vault) || "") !== vault) return;
+  styleCssText = styleText;
+  bodyFontCssText = fontText;
+  sceneBreakCssText = sceneBreakText;
 }
 
 let debPrev = null;

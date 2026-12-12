@@ -137,11 +137,14 @@ func setLastPrintHTML(vDir, p string) {
 }
 
 func setVault(p string) {
+	// A new project must not inherit derived data from an earlier opening.
+	chapterStatsMemo.reset()
 	vaultMu.Lock()
 	if p == "" {
 		vaultDir = ""
 		vaultMu.Unlock()
 		invalidateVaultFingerprint()
+		broadcastWatchChange()
 		return
 	}
 	if abs, err := filepath.Abs(p); err == nil {
@@ -152,6 +155,7 @@ func setVault(p string) {
 	cur := vaultDir
 	vaultMu.Unlock()
 	invalidateVaultFingerprint()
+	broadcastWatchChange()
 
 	if cur != "" {
 		// Persistenza sincrona (best-effort, gli errori sono ignorati):
@@ -190,9 +194,13 @@ type VaultFingerprint struct {
 }
 
 var (
-	vaultFingerprintMu sync.RWMutex
-	cachedVaultDir     string
-	cachedFingerprint  VaultFingerprint
+	vaultFingerprintMu     sync.RWMutex
+	vaultScanMu            sync.Mutex
+	vaultScans             = make(map[string]chan struct{})
+	cachedVaultDir         string
+	cachedFingerprint      VaultFingerprint
+	cachedFingerprintValid bool
+	vaultFingerprintEpoch  uint64
 )
 
 func computeVaultFingerprint(dir string) VaultFingerprint {
@@ -255,21 +263,66 @@ func computeVaultFingerprint(dir string) VaultFingerprint {
 }
 
 func getCachedVaultFingerprint(dir string) VaultFingerprint {
+	return refreshVaultFingerprint(dir, false)
+}
+
+func refreshVaultFingerprint(dir string, force bool) VaultFingerprint {
+	return scanVaultFingerprint(dir, force, computeVaultFingerprint)
+}
+
+func scanVaultFingerprint(dir string, force bool, compute func(string) VaultFingerprint) VaultFingerprint {
 	if dir == "" {
 		return VaultFingerprint{}
 	}
-	vaultFingerprintMu.RLock()
-	if cachedVaultDir == dir && cachedFingerprint.Hash != "" {
+	if !force {
+		vaultFingerprintMu.RLock()
+		valid := cachedVaultDir == dir && cachedFingerprintValid
 		fp := cachedFingerprint
 		vaultFingerprintMu.RUnlock()
-		return fp
+		if valid {
+			return fp
+		}
 	}
-	vaultFingerprintMu.RUnlock()
-
-	fp := computeVaultFingerprint(dir)
+	// Deduplicate per directory, not under one global I/O lock: a stalled
+	// network vault must not block reading a different, local project.
+	var done chan struct{}
+	var epoch uint64
+	for {
+		vaultScanMu.Lock()
+		vaultFingerprintMu.RLock()
+		valid := cachedVaultDir == dir && cachedFingerprintValid
+		fp := cachedFingerprint
+		epoch = vaultFingerprintEpoch
+		vaultFingerprintMu.RUnlock()
+		if !force && valid {
+			vaultScanMu.Unlock()
+			return fp
+		}
+		if pending := vaultScans[dir]; pending != nil {
+			vaultScanMu.Unlock()
+			<-pending
+			force = false // Recheck validity: invalidation may have raced the scan.
+			continue
+		}
+		done = make(chan struct{})
+		vaultScans[dir] = done
+		vaultScanMu.Unlock()
+		break
+	}
+	defer func() {
+		vaultScanMu.Lock()
+		delete(vaultScans, dir)
+		close(done)
+		vaultScanMu.Unlock()
+	}()
+	fp := compute(dir)
 	vaultFingerprintMu.Lock()
-	cachedVaultDir = dir
-	cachedFingerprint = fp
+	// A save/project transition during the walk invalidates its result.
+	if epoch == vaultFingerprintEpoch {
+		cachedVaultDir = dir
+		cachedFingerprint = fp
+		cachedFingerprintValid = true
+	}
 	vaultFingerprintMu.Unlock()
 	return fp
 }
@@ -277,30 +330,10 @@ func getCachedVaultFingerprint(dir string) VaultFingerprint {
 func invalidateVaultFingerprint() {
 	vaultFingerprintMu.Lock()
 	cachedFingerprint = VaultFingerprint{}
+	cachedFingerprintValid = false
+	vaultFingerprintEpoch++
 	vaultFingerprintMu.Unlock()
-}
-
-func startVaultWatcher() {
-	go func() {
-		var lastFingerprint VaultFingerprint
-		for {
-			time.Sleep(400 * time.Millisecond)
-			vDir := getVaultDir()
-			if vDir == "" {
-				continue
-			}
-			fp := computeVaultFingerprint(vDir)
-			vaultFingerprintMu.Lock()
-			cachedVaultDir = vDir
-			cachedFingerprint = fp
-			vaultFingerprintMu.Unlock()
-
-			if lastFingerprint.Hash != "" && fp.Hash != lastFingerprint.Hash {
-				broadcastWatchChange()
-			}
-			lastFingerprint = fp
-		}
-	}()
+	wakeVaultWatcher()
 }
 
 func getVaultModTime(dir string) (time.Time, int) {
@@ -333,13 +366,19 @@ func apiWatchEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
-	fmt.Fprintf(w, "event: connected\ndata: {}\n\n")
-	flusher.Flush()
-
 	ch := make(chan struct{}, 1)
 	watchMu.Lock()
 	watchClients[ch] = struct{}{}
 	watchMu.Unlock()
+	wakeVaultWatcher()
+
+	if _, err := fmt.Fprintf(w, "event: connected\ndata: {}\n\n"); err != nil {
+		watchMu.Lock()
+		delete(watchClients, ch)
+		watchMu.Unlock()
+		return
+	}
+	flusher.Flush()
 
 	defer func() {
 		watchMu.Lock()
@@ -347,12 +386,21 @@ func apiWatchEvents(w http.ResponseWriter, r *http.Request) {
 		watchMu.Unlock()
 	}()
 
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-heartbeat.C:
+			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
 		case <-ch:
-			fmt.Fprintf(w, "event: change\ndata: {\"timestamp\": %d}\n\n", time.Now().UnixMilli())
+			if _, err := fmt.Fprintf(w, "event: change\ndata: {\"timestamp\": %d}\n\n", time.Now().UnixMilli()); err != nil {
+				return
+			}
 			flusher.Flush()
 		}
 	}
@@ -558,8 +606,8 @@ func parseChapterWordsAndSummary(data []byte) (int, string, string) {
 	return words, summary, status
 }
 
-// populateChapterStats calcola il numero di parole, la sinossi e lo stato di ogni capitolo
-// leggendo i file dal vault e sommando il totale parole del libro.
+// populateChapterStats revalidates each chapter's containment and metadata,
+// reading/parsing only changed or expired entries, then sums the book's words.
 func populateChapterStats(b *Book, vDir string) {
 	if b == nil || vDir == "" {
 		return
@@ -567,10 +615,10 @@ func populateChapterStats(b *Book, vDir string) {
 	total := 0
 	for i := range b.Chapters {
 		p, ferr := containedFile(vDir, b.Chapters[i].File, true)
-		var data []byte
+		var stats chapterStats
 		var err error
 		if ferr == nil {
-			data, err = os.ReadFile(p)
+			stats, err = chapterStatsMemo.load(p)
 		} else {
 			err = ferr
 		}
@@ -582,11 +630,10 @@ func populateChapterStats(b *Book, vDir string) {
 			continue
 		}
 		b.Chapters[i].Missing = false
-		w, sum, st := parseChapterWordsAndSummary(data)
-		b.Chapters[i].Words = w
-		b.Chapters[i].Summary = sum
-		b.Chapters[i].Status = st
-		total += w
+		b.Chapters[i].Words = stats.words
+		b.Chapters[i].Summary = stats.summary
+		b.Chapters[i].Status = stats.status
+		total += stats.words
 	}
 	b.TotalWords = total
 }
@@ -6694,7 +6741,8 @@ func main() {
 	defer cleanAllPreviews()
 	toolPath = findTool()
 
-	startVaultWatcher()
+	stopVaultWatcher := startVaultWatcher()
+	defer stopVaultWatcher()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/state", apiState)

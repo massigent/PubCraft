@@ -339,6 +339,27 @@ window.addEventListener("storage", event => {
 let currentMode = "paged";
 let isBuildingPdf = false;
 let pdfDocInstance = null;
+let watchPDFView = null;
+let watchPDFGeneration = 0;
+let watchPDFFetch = null;
+let watchPDFTask = null;
+let watchBookGeneration = 0;
+let watchBookFetch = null;
+let watchBookTimer = null;
+let watchNeedsRefresh = false;
+let watchEvents = null;
+
+function stopWatchPDF() {
+  watchPDFGeneration++;
+  if (watchPDFFetch) watchPDFFetch.abort();
+  watchPDFFetch = null;
+  if (watchPDFView) watchPDFView.dispose();
+  watchPDFView = null;
+  if (watchPDFTask) Promise.resolve(watchPDFTask.destroy()).catch(() => {});
+  watchPDFTask = null;
+  pdfDocInstance = null;
+  isBuildingPdf = false;
+}
 
 if (window.pdfjsLib) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = "/static/pdf.worker.min.js";
@@ -403,14 +424,28 @@ function sanitizeHTML(html) {
 }
 
 async function loadBookData() {
+  clearTimeout(watchBookTimer);
+  watchBookTimer = null;
+  watchNeedsRefresh = false;
+  const generation = ++watchBookGeneration;
+  if (watchBookFetch) watchBookFetch.abort();
+  const controller = new AbortController();
+  watchBookFetch = controller;
   try {
-    const res = await fetch("/api/watch/book");
+    const res = await fetch("/api/watch/book", { signal: controller.signal });
     if (!res.ok) throw new Error("Errore API");
-    bookData = await res.json();
+    const data = await res.json();
+    if (generation !== watchBookGeneration) return;
+    bookData = data;
     render();
     updateStatus(wt("status_synced") + new Date().toLocaleTimeString(watchLang));
   } catch (e) {
-    updateStatus(wt("status_waiting"), true);
+    if (generation === watchBookGeneration && e.name !== "AbortError") {
+      watchNeedsRefresh = true;
+      updateStatus(wt("status_waiting"), true);
+    }
+  } finally {
+    if (watchBookFetch === controller) watchBookFetch = null;
   }
 }
 
@@ -444,6 +479,7 @@ function render() {
   const scrollPos = $("scrollContainer").scrollTop;
 
   if (currentMode === "continuous") {
+    stopWatchPDF();
     target.className = "continuous-view rendered-content";
     populateChaptersJump();
     renderContinuous(target);
@@ -472,6 +508,18 @@ function populateChaptersJump() {
 }
 
 async function renderRealPDF(target, autoBuild = false) {
+  const scrollTop = $("scrollContainer").scrollTop;
+  stopWatchPDF();
+  const generation = watchPDFGeneration;
+  const current = () => generation === watchPDFGeneration && currentMode === "paged";
+  const controller = new AbortController();
+  watchPDFFetch = controller;
+  const showError = err => {
+    if (!current()) return;
+    stopWatchPDF();
+    target.innerHTML = `<div class="pdf-notice"><h3>${esc(wt("pdf_error"))}</h3><p>${esc(err.message || String(err))}</p><button id="btnRetryPdf" class="cta">${esc(wt("btn_retry"))}</button></div>`;
+    $("btnRetryPdf")?.addEventListener("click", () => renderRealPDF(target, true));
+  };
   if (!window.pdfjsLib) {
     target.innerHTML = `<div class="pdf-notice"><h3>${esc(wt("pdfjs_missing"))}</h3><p>${esc(wt("pdfjs_missing_desc"))}</p></div>`;
     return;
@@ -486,7 +534,8 @@ async function renderRealPDF(target, autoBuild = false) {
 
   try {
     let url = "/api/watch/pdf" + (autoBuild ? "?auto=1" : "");
-    let res = await fetch(url);
+    let res = await fetch(url, { signal: controller.signal });
+    if (!current()) return;
 
     if (!res.ok && res.status === 404 && !autoBuild) {
       // Prova con auto build
@@ -497,7 +546,8 @@ async function renderRealPDF(target, autoBuild = false) {
           <h3>${esc(wt("pdf_compiling"))}</h3>
           <p>${esc(wt("pdf_desc"))}</p>
         </div>`;
-      res = await fetch("/api/watch/pdf?auto=1");
+      res = await fetch("/api/watch/pdf?auto=1", { signal: controller.signal });
+      if (!current()) return;
       isBuildingPdf = false;
     }
 
@@ -513,11 +563,13 @@ async function renderRealPDF(target, autoBuild = false) {
     }
 
     const pdfBytes = await res.arrayBuffer();
-    const pdfDoc = await pdfjsLib.getDocument({ data: pdfBytes }).promise;
+    if (!current()) return;
+    const loadingTask = pdfjsLib.getDocument({ data: pdfBytes });
+    watchPDFTask = loadingTask;
+    const pdfDoc = await loadingTask.promise;
+    if (!current()) return;
     pdfDocInstance = pdfDoc;
     const numPages = pdfDoc.numPages;
-
-    target.innerHTML = "";
 
     // Popola il menu di salto con le pagine reali
     const jump = $("jumpChapter");
@@ -530,51 +582,18 @@ async function renderRealPDF(target, autoBuild = false) {
       jump.appendChild(opt);
     }
 
-    // Renderizza ciascuna pagina reale KDP
-    for (let pageNum = 1; pageNum <= numPages; pageNum++) {
-      const page = await pdfDoc.getPage(pageNum);
-      const isRecto = (pageNum % 2 === 1);
-
-      const card = document.createElement("div");
-      card.className = "pdf-page-card";
-      card.id = `page-container-${pageNum}`;
-
-      const header = document.createElement("div");
-      header.className = "pdf-page-header";
-      header.innerHTML = `<span>${wt("page_n", { p: pageNum, total: numPages })}</span><span>${isRecto ? wt("recto") : wt("verso")}</span>`;
-      card.appendChild(header);
-
-      const canvas = document.createElement("canvas");
-      canvas.className = "pdf-page-canvas";
-      card.appendChild(canvas);
-      target.appendChild(card);
-
-      const baseVp = page.getViewport({ scale: 1.0 });
-      const targetWidth = Math.min(680, window.innerWidth - 60);
-      const scale = (targetWidth / baseVp.width) * (window.devicePixelRatio || 1);
-      const viewport = page.getViewport({ scale });
-
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      canvas.style.width = `${viewport.width / (window.devicePixelRatio || 1)}px`;
-      canvas.style.height = `${viewport.height / (window.devicePixelRatio || 1)}px`;
-
-      const renderCtx = {
-        canvasContext: canvas.getContext("2d"),
-        viewport: viewport
-      };
-      await page.render(renderCtx).promise;
-    }
-
+    const view = new WatchPDFView(pdfDoc, target, $("scrollContainer"), p => [
+      wt("page_n", { p, total: numPages }), wt(p % 2 === 1 ? "recto" : "verso"),
+    ], showError);
+    watchPDFView = view;
+    if (!(await view.mount()) || !current()) return;
+    $("scrollContainer").scrollTop = scrollTop;
+    view.schedule();
     updateStatus(wt("pdf_pages_loaded", { n: numPages }));
   } catch (err) {
-    target.innerHTML = `
-      <div class="pdf-notice">
-        <h3>${wt("pdf_error")}</h3>
-        <p>${esc(err.message || String(err))}</p>
-        <button id="btnRetryPdf" class="cta">${wt("btn_retry")}</button>
-      </div>`;
-    $("btnRetryPdf")?.addEventListener("click", () => renderRealPDF(target, true));
+    if (current() && err.name !== "AbortError") showError(err);
+  } finally {
+    if (watchPDFFetch === controller) watchPDFFetch = null;
   }
 }
 
@@ -683,18 +702,57 @@ function esc(s) {
 }
 
 // Setup SSE per sincronizzazione in tempo reale
+function queueWatchBookReload() {
+  watchNeedsRefresh = true;
+  clearTimeout(watchBookTimer);
+  watchBookTimer = null;
+  if (!document.hidden) watchBookTimer = setTimeout(loadBookData, 120);
+}
+
 function initSSE() {
+  if (watchEvents) return;
   const es = new EventSource("/api/watch/events");
-  es.addEventListener("change", (e) => {
-    loadBookData();
+  watchEvents = es;
+  es.addEventListener("change", () => {
+    if (watchEvents === es) queueWatchBookReload();
   });
   es.addEventListener("open", () => {
+    if (watchEvents !== es) return;
     updateStatus(wt("status_synced").trim());
+    if (watchNeedsRefresh) queueWatchBookReload();
   });
   es.onerror = () => {
+    if (watchEvents !== es) return;
+    watchNeedsRefresh = true; // Reconcile events potentially missed on reconnect.
     updateStatus(wt("status_reconnecting"), true);
   };
 }
+
+document.addEventListener("visibilitychange", () => {
+  clearTimeout(watchBookTimer);
+  watchBookTimer = null;
+  if (!document.hidden) {
+    if (watchNeedsRefresh) queueWatchBookReload();
+    else watchPDFView?.schedule();
+  }
+});
+window.addEventListener("pagehide", () => {
+  clearTimeout(watchBookTimer);
+  watchBookTimer = null;
+  watchNeedsRefresh = true;
+  watchBookGeneration++;
+  if (watchBookFetch) watchBookFetch.abort();
+  watchBookFetch = null;
+  if (watchEvents) watchEvents.close();
+  watchEvents = null;
+  stopWatchPDF();
+});
+window.addEventListener("pageshow", event => {
+  if (event.persisted) {
+    initSSE();
+    if (watchNeedsRefresh) queueWatchBookReload();
+  }
+});
 
 // Controlli UI
 $("viewMode").addEventListener("change", (e) => {

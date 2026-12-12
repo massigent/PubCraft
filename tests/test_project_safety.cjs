@@ -84,7 +84,8 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       assert.equal(await page.$eval('#ta', el => el.readOnly), false);
       assert(fs.existsSync(path.join(result.vault, 'book.yaml')));
       // Reload must reopen the newly written metadata, including punctuation.
-      await page.reload({ waitUntil: 'networkidle0' }).catch(() => {});
+      // An open SSE connection is expected; readiness is checked below.
+      await page.reload({ waitUntil: 'load' });
       await page.waitForFunction(() => typeof currentFile !== 'undefined' && currentFile === '01-capitolo-1.md', { polling: 100, timeout: 15000 });
       assert.equal(await page.$eval('#bookTitle', el => el.textContent), title);
     }
