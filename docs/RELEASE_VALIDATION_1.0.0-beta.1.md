@@ -32,13 +32,22 @@ It is still beta software and does not claim to be the definitive 1.0.0 release.
 
 ## CI history before the green run
 
-- Runs `49839785599` and `49842254862` failed in the Fedora container with
-  `error obtaining VCS status: exit status 128` caused by git dubious ownership.
-  Commit `136a676` fixed this by configuring git `safe.directory` for Go VCS
-  stamping, without using `-buildvcs=false`.
-- Run `49843895182` failed only because of hosted macOS runner capacity
-  (`The job was not acquired by Runner of type hosted`), not product code.
-- Run `49848193232` was green after commit `1fc7d79` (empty retrigger).
+- Run `49839785599` (`c73fe82`): Linux and Windows were green; the Fedora RPM
+  job failed during the build with `error obtaining VCS status: exit status 128`
+  (Go VCS stamping; git dubious-ownership/`safe.directory` issue in the
+  container). Its macOS build job was cancelled and the native macOS jobs were
+  skipped. Commit `136a676` fixed the Fedora job by configuring
+  `safe.directory` for Go VCS stamping, without using `-buildvcs=false`.
+- Run `49842254862` (`136a676`, with the `safe.directory` fix): Linux, Windows
+  and Fedora were green; only the macOS build job was cancelled without an
+  assigned runner (hosted macOS runner capacity), and both dependent native
+  macOS jobs were skipped, not product code.
+- Run `49843895182` (`bf10635`): Linux, Windows and Fedora were green; the macOS
+  build job was likewise not acquired by a hosted runner and concluded without
+  execution (cancelled) for hosted macOS runner capacity, with both native
+  macOS jobs skipped; no product-code failure.
+- Run `49848193232` (`1fc7d79`, empty retrigger) was green with all 6 jobs
+  successful.
 - Additional branch commits: `136a676` (Fedora git `safe.directory`), `bf10635`
   (declare `cpio` explicitly in Fedora job prerequisites), `1fc7d79` (empty
   retrigger).
