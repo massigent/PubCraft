@@ -221,7 +221,7 @@ jobs:
       image: fedora:41
     steps:
       - name: Install Fedora build prerequisites
-        run: dnf -y install git ca-certificates rpm-build gcc make python3 zip unzip
+        run: dnf -y install git ca-certificates rpm-build gcc make python3 zip unzip cpio
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
