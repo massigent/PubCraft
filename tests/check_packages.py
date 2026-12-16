@@ -2,22 +2,101 @@
 """Verify that portable release archives contain the current binaries and fonts."""
 import hashlib
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tarfile
+import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from macos_arch import require_universal
 
-VERSION = (ROOT / 'VERSION').read_text().strip()
+VERSION = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
 PACKAGES = {
     f'PubCraft-{VERSION}-macos.tar.gz': ('pubcraft', 'pubcraftgui'),
     f'PubCraft-{VERSION}-linux-x64.tar.gz': ('pubcraft-linux-amd64', 'pubcraftgui-linux-amd64'),
     f'PubCraft-{VERSION}-windows-x64.zip': ('pubcraft-windows-amd64.exe', 'pubcraftgui-windows-amd64.exe'),
 }
 
+
+def unpack_rpm(path):
+    missing = [tool for tool in ('rpm2cpio', 'cpio') if shutil.which(tool) is None]
+    if missing:
+        raise ValueError(
+            'La verifica RPM richiede rpm2cpio e cpio (pacchetti rpm/rpm-build e cpio); '
+            'mancano: ' + ', '.join(missing) + ' (in CI Fedora sono disponibili)')
+    archive = subprocess.run(['rpm2cpio', str(path)], capture_output=True)
+    if archive.returncode != 0:
+        raise ValueError(
+            'rpm2cpio fallito su ' + path.name + ': ' +
+            archive.stderr.decode('utf-8', 'replace').strip())
+    with tempfile.TemporaryDirectory(prefix='pubcraft-rpm-') as d:
+        extract = Path(d)
+        result = subprocess.run(
+            ['cpio', '-idmu', '--quiet'], input=archive.stdout, cwd=extract,
+            capture_output=True)
+        if result.returncode != 0:
+            raise ValueError(
+                'cpio fallito su ' + path.name + ': ' +
+                result.stderr.decode('utf-8', 'replace').strip())
+        files = {}
+        for item in extract.rglob('*'):
+            if not item.is_file():
+                continue
+            name = item.relative_to(extract).as_posix()
+            if name.startswith('./'):
+                name = name[2:]
+            files[name] = item.read_bytes()
+        return files
+
+
+def verify_rpm(path):
+    files = unpack_rpm(path)
+    for source, packaged in (
+        ('pubcraft', 'usr/bin/pubcraft'),
+        ('pubcraftgui', 'usr/bin/pubcraftgui'),
+    ):
+        binary = ROOT / 'build' / source
+        if not binary.exists():
+            raise ValueError('Binario corrente mancante: ' + str(binary))
+        if packaged not in files:
+            raise ValueError('Binario mancante nell\'RPM: /' + packaged)
+        if hashlib.sha256(files[packaged]).digest() != hashlib.sha256(binary.read_bytes()).digest():
+            raise ValueError('Binario non aggiornato nell\'RPM: /' + packaged)
+        if source == 'pubcraft':
+            sources = [ROOT / 'src/pubcraft.c']
+        else:
+            sources = list((ROOT / 'src/pubcraftgui').glob('*.go')) + list(
+                (ROOT / 'src/pubcraftgui/web').rglob('*'))
+        if any(p.is_file() and p.stat().st_mtime > binary.stat().st_mtime for p in sources):
+            raise ValueError('Ricompilare il binario dai sorgenti attuali: ' + source)
+    for font in (ROOT / 'fonts').iterdir():
+        if font.is_file() and files.get('usr/share/pubcraft/fonts/' + font.name) != font.read_bytes():
+            raise ValueError('Risorsa font assente/non aggiornata nell\'RPM: ' + font.name)
+    for packaged, source in (
+        ('usr/share/applications/pubcraft.desktop', ROOT / 'src/pubcraft.desktop'),
+        ('usr/share/icons/hicolor/256x256/apps/pubcraft.png', ROOT / 'src/pubcraft.png'),
+        ('usr/share/doc/pubcraft/LICENSE', ROOT / 'LICENSE'),
+        ('usr/share/doc/pubcraft/README.md', ROOT / 'README.md'),
+        ('usr/share/doc/pubcraft/README.it.md', ROOT / 'README.it.md'),
+    ):
+        if files.get(packaged) != source.read_bytes():
+            raise ValueError('Risorsa assente/non aggiornata nell\'RPM: /' + packaged)
+    for license_file in (ROOT / 'third-party-licenses').iterdir():
+        if license_file.is_file():
+            packaged = 'usr/share/doc/pubcraft/third-party-licenses/' + license_file.name
+            if files.get(packaged) != license_file.read_bytes():
+                raise ValueError(
+                    'Risorsa assente/non aggiornata nell\'RPM: /' + packaged)
+
+
 def verify(path):
+    if path.suffix == '.rpm':
+        verify_rpm(path)
+        print('PASS:', path.name)
+        return
     if path.name not in PACKAGES:
         raise ValueError('Formato pacchetto non supportato: ' + path.name)
     if path.suffix == '.zip':

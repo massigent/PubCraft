@@ -131,6 +131,11 @@ pkg-linux: linux-amd64
 	python3 scripts/package_release.py linux
 appimage: pkg-linux
 
+pkg-fedora: $(BIN) $(GUI)
+	@test -f $(BIN) && ! test $(SRC) -nt $(BIN) || { echo 'Rebuild the native C binary first.'; exit 1; }
+	@test -f $(GUI) || { echo 'Rebuild the native GUI binary first.'; exit 1; }
+	python3 scripts/package_release.py fedora
+
 pkg-windows:
 	@test -f build/pubcraft-windows-amd64.exe && ! test $(SRC) -nt build/pubcraft-windows-amd64.exe || { echo 'Rebuild the native Windows C binary first.'; exit 1; }
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go -C src/pubcraftgui build -trimpath -ldflags '-H=windowsgui' -o ../../build/pubcraftgui-windows-amd64.exe .
@@ -140,4 +145,4 @@ dist: pkg-macos pkg-linux pkg-windows
 clean:
 	rm -rf build
 
-.PHONY: all check-release-version macos-universal verify-macos-release install uninstall app dmg pkg-macos check check-browser verify-packages linux linux-amd64 linux-arm64 pkg-linux appimage pkg-windows dist clean
+.PHONY: all check-release-version macos-universal verify-macos-release install uninstall app dmg pkg-macos check check-browser verify-packages linux linux-amd64 linux-arm64 pkg-linux appimage pkg-fedora pkg-windows dist clean

@@ -213,3 +213,53 @@ jobs:
           name: macos-native-proof-${{ matrix.arch }}
           path: build/macos-native-${{ matrix.arch }}.json
           if-no-files-found: error
+
+  fedora:
+    name: Fedora x64 RPM build, install test and package
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:41
+    steps:
+      - name: Install Fedora build prerequisites
+        run: dnf -y install git ca-certificates rpm-build gcc make python3 zip unzip
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: .go-version
+          cache-dependency-path: src/pubcraftgui/go.sum
+      - name: Check release version
+        run: python3 scripts/check_release_version.py
+      - name: Build native binaries and smoke test
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          cc -std=c11 -Wall -Wextra -O2 src/pubcraft.c -o build/pubcraft
+          CGO_ENABLED=0 go -C src/pubcraftgui build -trimpath -o ../../build/pubcraftgui .
+          python3 scripts/smoke_release.py --cli build/pubcraft --gui build/pubcraftgui
+      - name: Package Fedora RPM and verify package contents
+        run: |
+          set -euo pipefail
+          python3 scripts/package_release.py fedora
+          rpm="build/PubCraft-$(cat VERSION)-fedora-x86_64.rpm"
+          rpm -qp --info "$rpm"
+          python3 tests/check_packages.py "$rpm"
+      - name: Install, verify and remove the RPM
+        run: |
+          set -euo pipefail
+          rpm="build/PubCraft-$(cat VERSION)-fedora-x86_64.rpm"
+          dnf -y install "./$rpm"
+          rpm -q pubcraft
+          python3 scripts/smoke_release.py --cli /usr/bin/pubcraft --gui /usr/bin/pubcraftgui
+          rpm -V pubcraft
+          dnf -y remove pubcraft
+          if rpm -q pubcraft >/dev/null 2>&1; then
+            echo 'pubcraft package was not removed' >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-fedora-x64
+          path: build/PubCraft-*.rpm
+          if-no-files-found: error

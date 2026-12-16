@@ -2,6 +2,25 @@
 
 PubCraft is pre-release software. Entries describe changes relative to the previous public tag, not a promise of distributor certification or perfect conversion of every manuscript.
 
+## [1.0.0-beta.1]
+
+### Fixed — file and folder picker
+
+- `~` paths and the Home button resolve the real user home.
+- Localized XDG Desktop/Documents/Downloads user directories are recognized.
+  Navigating to another folder resets the filter.
+- The Up button goes to the real parent reported by the backend.
+- Symlink directories can be browsed; Enter in the filter opens the only
+  matching folder or selects the only matching file (in file mode).
+
+### Added — Fedora package
+
+- New Fedora x86_64 RPM (`PubCraft-1.0.0-beta.1-fedora-x86_64.rpm`) with
+  `pubcraft`/`pubcraftgui`, fonts, licenses, desktop entry and 256x256 icon;
+  install with `sudo dnf install ./PubCraft-1.0.0-beta.1-fedora-x86_64.rpm`.
+- `make pkg-fedora` and a Fedora 41 CI job build the RPM and run a real
+  install/verify/remove smoke test.
+
 ## [1.0.0-alpha.8]
 
 ### Fixed / added — print, TOC and page numbers

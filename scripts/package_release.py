@@ -3,6 +3,8 @@
 
 Run on the target OS. macOS bundles are assembled/signed by `make pkg-macos`.
 Linux AppImages require verified APPIMAGETOOL and APPIMAGE_RUNTIME paths.
+Fedora RPMs require rpmbuild (built in a Fedora container in CI) and fail fast
+when it is unavailable instead of falling back silently.
 """
 import argparse
 import os
@@ -14,7 +16,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = (ROOT / "VERSION").read_text().strip()
+VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 BUILD = ROOT / "build"
 IGNORE = shutil.ignore_patterns("._*", ".DS_Store", "__pycache__")
 
@@ -77,7 +79,8 @@ def linux_packages(tmp):
         f"Package: pubcraft\nVersion: {deb_version}\nSection: text\nPriority: optional\n"
         "Architecture: amd64\nMaintainer: PubCraft Contributors\nDepends: zip, unzip\n"
         "Recommends: chromium\nHomepage: https://github.com/massigent/PubCraft\n"
-        "Description: Local Markdown book editor and EPUB/print publisher\n")
+        "Description: Local Markdown book editor and EPUB/print publisher\n",
+        encoding="utf-8")
     for name in ("pubcraft", "pubcraftgui"):
         copy_file(stage / name, pkg / "usr/bin" / name, True)
     shutil.copytree(stage / "fonts", pkg / "usr/share/pubcraft/fonts")
@@ -97,21 +100,128 @@ def linux_packages(tmp):
     shutil.copytree(stage / "third-party-licenses", app / "usr/share/doc/pubcraft/third-party-licenses")
     for name in ("pubcraft.desktop", "pubcraft.png"):
         copy_file(ROOT / "src" / name, app / name)
-    (app / "AppRun").write_text('#!/bin/sh\nset -eu\nHERE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\nexport PATH="$HERE/usr/bin:$PATH"\nexec "$HERE/usr/bin/pubcraftgui" "$@"\n')
+    (app / "AppRun").write_text(
+        '#!/bin/sh\nset -eu\nHERE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\n'
+        'export PATH="$HERE/usr/bin:$PATH"\nexec "$HERE/usr/bin/pubcraftgui" "$@"\n',
+        encoding="utf-8")
     (app / "AppRun").chmod(0o755)
     env = dict(os.environ, ARCH="x86_64", APPIMAGE_EXTRACT_AND_RUN="1")
     run(tool, "--runtime-file", runtime, app, BUILD / f"PubCraft-{VERSION}-x86_64.AppImage", env=env)
 
 
+def require_rpmbuild():
+    if shutil.which("rpmbuild") is None:
+        raise SystemExit(
+            "ERROR: rpmbuild not found. The Fedora RPM package must be built on "
+            "Fedora with rpm-build installed (the CI job uses the fedora:41 "
+            "container). No fallback packaging is attempted."
+        )
+
+
+def fedora_packages(tmp):
+    require_rpmbuild()
+    rpm_version = VERSION.replace("-", "~", 1)
+    root = tmp / "stage"
+    for source, name in (("pubcraft", "pubcraft"), ("pubcraftgui", "pubcraftgui")):
+        binary = BUILD / source
+        if not binary.is_file():
+            raise SystemExit(
+                f"ERROR: missing native binary {binary}. Build it before packaging "
+                "the Fedora RPM."
+            )
+        copy_file(binary, root / "usr/bin" / name, True)
+    shutil.copytree(ROOT / "fonts", root / "usr/share/pubcraft/fonts", ignore=IGNORE)
+    docs = root / "usr/share/doc/pubcraft"
+    docs.mkdir(parents=True, exist_ok=True)
+    for name in ("README.md", "README.it.md", "LICENSE"):
+        copy_file(ROOT / name, docs / name)
+    shutil.copytree(ROOT / "third-party-licenses", docs / "third-party-licenses", ignore=IGNORE)
+    copy_file(ROOT / "src/pubcraft.desktop", root / "usr/share/applications/pubcraft.desktop")
+    copy_file(ROOT / "src/pubcraft.png", root / "usr/share/icons/hicolor/256x256/apps/pubcraft.png")
+    for p in root.rglob("*"):
+        if p.is_dir() or p.parent == root / "usr/bin":
+            p.chmod(0o755)
+        else:
+            p.chmod(0o644)
+
+    topdir = tmp / "rpmbuild"
+    for sub in ("BUILD", "RPMS", "SOURCES", "SPECS", "SRPMS"):
+        (topdir / sub).mkdir(parents=True)
+    def metadata(info):
+        info.uid = info.gid = 0
+        info.uname = info.gname = "root"
+        return info
+    source_name = f"pubcraft-{rpm_version}.tar.gz"
+    with tarfile.open(topdir / "SOURCES" / source_name, "w:gz") as t:
+        t.add(root, arcname=f"pubcraft-{rpm_version}", filter=metadata)
+
+    license_line = next(
+        line.strip()
+        for line in (ROOT / "LICENSE").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    )
+    license_tag = license_line[:-len(" License")] if license_line.endswith(" License") else license_line
+    spec = f"""%global debug_package %{{nil}}
+%global __os_install_post %{{nil}}
+
+Name:           pubcraft
+Version:        {rpm_version}
+Release:        1%{{?dist}}
+Summary:        Local Markdown book editor and EPUB/print publisher
+License:        {license_tag}
+URL:            https://github.com/massigent/PubCraft
+Source0:        %{{name}}-%{{version}}.tar.gz
+BuildArch:      x86_64
+Requires:       zip unzip
+
+%description
+Local Markdown book editor and EPUB/print publisher
+
+%prep
+%setup -q
+
+%install
+mkdir -p %{{buildroot}}
+cp -a usr %{{buildroot}}/
+
+%files
+/usr/bin/pubcraft
+/usr/bin/pubcraftgui
+%dir /usr/share/pubcraft
+%dir /usr/share/pubcraft/fonts
+/usr/share/pubcraft/fonts/*
+%dir /usr/share/doc/pubcraft
+/usr/share/doc/pubcraft/README.md
+/usr/share/doc/pubcraft/README.it.md
+/usr/share/doc/pubcraft/LICENSE
+%dir /usr/share/doc/pubcraft/third-party-licenses
+/usr/share/doc/pubcraft/third-party-licenses/*
+/usr/share/applications/pubcraft.desktop
+/usr/share/icons/hicolor/256x256/apps/pubcraft.png
+"""
+    spec_path = topdir / "SPECS/pubcraft.spec"
+    spec_path.write_text(spec, encoding="utf-8")
+    run("rpmbuild", "--define", f"_topdir {topdir}", "-bb", spec_path)
+    rpms = sorted((topdir / "RPMS").rglob("*.rpm"))
+    if len(rpms) != 1:
+        raise SystemExit(f"ERROR: expected exactly one built RPM, found {len(rpms)}: {rpms}")
+    out = BUILD / f"PubCraft-{VERSION}-fedora-x86_64.rpm"
+    shutil.copyfile(rpms[0], out)
+    out.chmod(0o644)
+    print(out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("platform", choices=("linux", "windows"))
+    parser.add_argument("platform", choices=("linux", "windows", "fedora"))
     args = parser.parse_args()
     BUILD.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="pubcraft-package-") as d:
         tmp = Path(d)
         if args.platform == "linux":
             linux_packages(tmp)
+        elif args.platform == "fedora":
+            fedora_packages(tmp)
         else:
             stage = tmp / "portable"
             stage.mkdir()

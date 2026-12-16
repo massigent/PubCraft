@@ -4,24 +4,26 @@
 
 PubCraft è gratuito e open source: editor locale nel browser, compilatore CLI in C, importazione di manoscritti, esportazione EPUB e anteprime di stampa. Il progetto rimane composto da normali file Markdown e `book.yaml`.
 
-> **Software alfa:** conserva backup e lavora su copie. Controlla ogni importazione/esportazione. Un file generato non è automaticamente certificato per Amazon KDP, IngramSpark o altri distributori.
+> **Software beta:** conserva backup e lavora su copie. Controlla ogni importazione/esportazione. Un file generato non è automaticamente certificato per Amazon KDP, IngramSpark o altri distributori.
 
 [![CI](https://github.com/massigent/PubCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/massigent/PubCraft/actions/workflows/ci.yml)
 [![Licenza MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Ultima pre-release: 1.0.0-alpha.8 — aggiornamento di impaginazione. Software alfa, non una release stabile.**
+**Ultima release: 1.0.0-beta.1 — prima beta. Software beta, non una release definitiva.**
 
-### Download pre-release (1.0.0-alpha.8)
+### Download (1.0.0-beta.1)
 
 | Sistema | Download |
 | --- | --- |
-| **macOS Universal (Intel + Apple Silicon)** | **[ZIP di PubCraft.app](https://github.com/massigent/PubCraft/releases/download/v1.0.0-alpha.8/PubCraft-1.0.0-alpha.8-macos-universal.app.zip)** · [App DMG](https://github.com/massigent/PubCraft/releases/download/v1.0.0-alpha.8/PubCraft-1.0.0-alpha.8.dmg) · [Installer PKG](https://github.com/massigent/PubCraft/releases/download/v1.0.0-alpha.8/PubCraft-1.0.0-alpha.8.pkg) · [Strumenti portatili](https://github.com/massigent/PubCraft/releases/download/v1.0.0-alpha.8/PubCraft-1.0.0-alpha.8-macos.tar.gz) |
-| Windows x64 | [Installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-alpha.8/PubCraft-Setup-1.0.0-alpha.8.exe) · [ZIP portatile](https://github.com/massigent/PubCraft/releases/download/v1.0.0-alpha.8/PubCraft-1.0.0-alpha.8-windows-x64.zip) |
-| Linux x64 | [AppImage](https://github.com/massigent/PubCraft/releases/download/v1.0.0-alpha.8/PubCraft-1.0.0-alpha.8-x86_64.AppImage) · [Debian/Ubuntu](https://github.com/massigent/PubCraft/releases/download/v1.0.0-alpha.8/PubCraft-1.0.0-alpha.8-linux-amd64.deb) · [Archivio portatile](https://github.com/massigent/PubCraft/releases/download/v1.0.0-alpha.8/PubCraft-1.0.0-alpha.8-linux-x64.tar.gz) |
+| **macOS Universal (Intel + Apple Silicon)** | **[ZIP di PubCraft.app](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1-macos-universal.app.zip)** · [App DMG](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1.dmg) · [Installer PKG](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1.pkg) · [Strumenti portatili](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1-macos.tar.gz) |
+| Windows x64 | [Installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-Setup-1.0.0-beta.1.exe) · [ZIP portatile](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1-windows-x64.zip) |
+| Linux x64 | [AppImage](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1-x86_64.AppImage) · [Debian/Ubuntu](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1-linux-amd64.deb) · [Fedora (.rpm)](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1-fedora-x86_64.rpm) · [Archivio portatile](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1-linux-x64.tar.gz) |
 
-[Note e tutti i file](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-alpha.8) · [Checksum SHA-256](https://github.com/massigent/PubCraft/releases/download/v1.0.0-alpha.8/checksums-sha256.txt) · [English](README.md) · [Segnala un problema](https://github.com/massigent/PubCraft/issues/new?template=bug_report.md)
+[Note e tutti i file](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.1) · [Checksum SHA-256](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/checksums-sha256.txt) · [English](README.md) · [Segnala un problema](https://github.com/massigent/PubCraft/issues/new?template=bug_report.md)
 
-Pre-release precedente (ripiego): [download e note alfa 7](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-alpha.7).
+Release precedente (ripiego): [download e note alfa 8](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-alpha.8).
+
+**Installazione Linux:** usa l'AppImage, il pacchetto Debian/Ubuntu o l'archivio portatile. **Fedora (.rpm):** `sudo dnf install ./PubCraft-1.0.0-beta.1-fedora-x86_64.rpm`.
 
 **Installazione Mac:** estrai il ZIP e trascina `PubCraft.app` in Applicazioni, oppure usa il DMG come prima. **Richiede macOS 13 Ventura o successivo; Rosetta non serve.** Launcher, compilatore, GUI e helper PDF contengono entrambi i tipi di processore. Chiudi la vecchia app prima di sostituirla.
 
@@ -41,6 +43,8 @@ L'app ha una firma ad-hoc, non una firma Developer ID/notarizzazione Apple; PKG 
 
 ## Novità
 
+**Beta 1 (prima beta):** la prima beta verso la 1.0.0 — più stabile del prototipo alfa, non la versione definitiva. Corregge il selettore di file/cartelle interno (`~` e pulsante Home, cartelle localizzate XDG Scrivania/Documenti/Scaricati, filtro azzerato alla navigazione, pulsante Su verso il genitore reale, cartelle symlink navigabili, Invio nel filtro) e aggiunge un pacchetto ufficiale **Fedora x86_64 RPM** (`sudo dnf install ./PubCraft-1.0.0-beta.1-fedora-x86_64.rpm`).
+
 **Alfa 8 (aggiornamento di impaginazione):** revisione completa di stampa, indice e numerazione delle pagine. La stampa da riga di comando non lascia più marcatori nascosti né numeri d'indice errati; i testi fissi del libro (titolo dell'indice, pagina dei diritti) seguono la lingua del libro. Nuove opzioni di stampa: testatine con il titolo del capitolo (`runningheads`), numeri romani nelle pagine iniziali (`frontmatternumbers`), capitoli sempre su pagina dispari (`chapterstart: right`), pagine iniziali prima dell'indice e corsivo/grassetto Markdown nei titoli dei capitoli. La GUI aggiunge un dialogo per i conflitti di versione dei capitoli, importazione più sicura di immagini Markdown e note, un avviso sul limite KDP di 828 pagine e una sincronizzazione in tempo reale molto più leggera (watcher SSE, cache delle statistiche, rendering PDF solo delle pagine visibili in Watch).
 
 **Alfa 7 (aggiornamento di robustezza):** quattordici difetti reali corretti tra CLI e GUI, emersi da una revisione completa del codice — nessuna nuova funzione visibile all'utente. La CLI scrive ora il vero orario UTC in `dcterms:modified` dell'EPUB, limita il ricalcolo del gutter KDP (un libro al confine di banda non ricostruisce più all'infinito), mantiene fedele il round-trip di `export-md` (le righe di prosa che iniziano semplicemente con `>`, `-`, una voce numerata, `|`, un titolo, un blocco o un'immagine non vengono più re-interpretate come struttura), accetta chiusure di front matter più lunghe, accetta nomi di file legittimi come `Part..1.md`, elenca gli archivi su Windows, valida l'opzione `bleed:` come le opzioni `toc:` e irrobustisce il parser bplist. La GUI ripara il rilevamento dei processi su Windows (riuso dell'istanza singola e pulizia delle anteprime tornano a funzionare), allinea il riordino dei capitoli al progetto aperto, estende la copertura del middleware CSRF, ripulisce il filtro dei progetti recenti e dà alle build grandi un budget di 5 minuti. Nuove suite C e test Go bloccano tutto questo.
@@ -53,7 +57,7 @@ L'app ha una firma ad-hoc, non una firma Developer ID/notarizzazione Apple; PKG 
 
 **Incluse dall'alfa 3:** `PubCraft.app` e strumenti Mac Universal 2 (Intel + Apple Silicon nativo, senza Rosetta, macOS 13+ minimo).
 
-Consulta [note alfa 8](RELEASE_NOTES_1.0.0-alpha.8.md), [note alfa 7](RELEASE_NOTES_1.0.0-alpha.7.md), [note alfa 6](RELEASE_NOTES_1.0.0-alpha.6.md), [note alfa 5](RELEASE_NOTES_1.0.0-alpha.5.md), [note alfa 4](RELEASE_NOTES_1.0.0-alpha.4.md), [note alfa 3](RELEASE_NOTES_1.0.0-alpha.3.md), [modifiche complete alfa 2](RELEASE_NOTES_1.0.0-alpha.2.md), [changelog](CHANGELOG.md), [validazione alfa 8](docs/RELEASE_VALIDATION_1.0.0-alpha.8.md), [validazione alfa 7](docs/RELEASE_VALIDATION_1.0.0-alpha.7.md), [validazione alfa 6](docs/RELEASE_VALIDATION_1.0.0-alpha.6.md) e [validazione alfa 5](docs/RELEASE_VALIDATION_1.0.0-alpha.5.md).
+Consulta [note beta 1](RELEASE_NOTES_1.0.0-beta.1.md), [note alfa 8](RELEASE_NOTES_1.0.0-alpha.8.md), [note alfa 7](RELEASE_NOTES_1.0.0-alpha.7.md), [note alfa 6](RELEASE_NOTES_1.0.0-alpha.6.md), [note alfa 5](RELEASE_NOTES_1.0.0-alpha.5.md), [note alfa 4](RELEASE_NOTES_1.0.0-alpha.4.md), [note alfa 3](RELEASE_NOTES_1.0.0-alpha.3.md), [modifiche complete alfa 2](RELEASE_NOTES_1.0.0-alpha.2.md), [changelog](CHANGELOG.md), [validazione alfa 8](docs/RELEASE_VALIDATION_1.0.0-alpha.8.md), [validazione alfa 7](docs/RELEASE_VALIDATION_1.0.0-alpha.7.md), [validazione alfa 6](docs/RELEASE_VALIDATION_1.0.0-alpha.6.md) e [validazione alfa 5](docs/RELEASE_VALIDATION_1.0.0-alpha.5.md).
 
 ## Perché PubCraft?
 
@@ -117,13 +121,14 @@ Il browser viene servito da un processo locale, non da un servizio ospitato. Gli
 
 ## Compilazione e test
 
-Minimo sorgenti: `make`, compilatore C, Go 1.23+ e Python. Le release usano il Go fissato in `.go-version`; il packaging Universal richiede SDK/strumenti di firma macOS e Python 3.12+.
+Minimo sorgenti: `make`, compilatore C, Go 1.23+ e Python. Le release usano il Go fissato in `.go-version`; il packaging Universal richiede SDK/strumenti di firma macOS e Python 3.12+; il pacchetto Fedora RPM richiede `rpm-build` su Fedora (costruito nel container CI `fedora:41`).
 
 ```sh
 make                       # sviluppo nativo, NON release Mac
 make check                 # CLI, Go -race senza cache e test dei controlli release
 go -C src/pubcraftgui vet ./...
 make pkg-macos             # app Universal + ZIP/DMG/PKG/strumenti portatili
+make pkg-fedora            # RPM Fedora x86_64 (rpm-build)
 make verify-macos-release  # formati, architetture, firme e commit pulito
 ```
 
@@ -131,7 +136,7 @@ Prima di modificare/pubblicare release leggi [AGENTS.md](AGENTS.md) e [docs/RELE
 
 ## Limiti e collaborazione
 
-Importazioni, tipografia e paginazione dipendono da contenuti, font, sistema e renderer; i lettori EPUB possono sostituire la tipografia. L'helper WebKit produce uno snapshot continuo, non un impaginato KDP multipagina certificato. Le forme YAML non aggiornabili vengono rifiutate senza alterare il progetto. Non sono inclusi pacchetti Linux ARM.
+Importazioni, tipografia e paginazione dipendono da contenuti, font, sistema e renderer; i lettori EPUB possono sostituire la tipografia. L'helper WebKit produce uno snapshot continuo, non un impaginato KDP multipagina certificato. Le forme YAML non aggiornabili vengono rifiutate senza alterare il progetto. Non sono inclusi pacchetti Linux ARM; l'RPM Fedora è per x86_64.
 
 Sono benvenuti [segnalazioni](https://github.com/massigent/PubCraft/issues), documentazione, traduzioni e test: [CONTRIBUTING.md](CONTRIBUTING.md). Indica versione, sistema e passaggi. **Non allegare manoscritti privati o copertine protette. Leggi i rapporti diagnostici prima di pubblicarli: la redazione automatica non garantisce di rimuovere ogni dato sensibile.**
 
