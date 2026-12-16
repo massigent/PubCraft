@@ -240,12 +240,57 @@ chapters:
     await wait(150);
     let curFsPath = await page.evaluate(() => fsState.cur);
     assert(curFsPath.length > 0, 'fsBrowse deve aver navigato');
+    assert.equal(curFsPath, tmp, 'Home deve aprire la HOME reale (isolata nel test)');
 
     // Filtro cartelle in tempo reale
     await page.type('#fsFilterInput', 'Libro');
     await wait(100);
     const filteredCount = await page.$$eval('#fsList li', els => els.length);
     assert(filteredCount >= 0, 'Il filtro cartelle deve aggiornare la lista');
+
+    // Il click su una cartella filtrata naviga e azzera il filtro
+    await page.$eval('#fsFilterInput', el => {
+      el.value = '';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.type('#fsFilterInput', 'Libro-A');
+    await wait(100);
+    const clickedFolder = await page.evaluate(() => {
+      const li = [...document.querySelectorAll('#fsList li')].find(el => el.textContent.includes('Libro-A'));
+      if (!li) return false;
+      li.click();
+      return true;
+    });
+    assert(clickedFolder, 'La cartella Libro-A deve comparire nel filtro');
+    const vaultAPath = path.join(tmp, 'Libro-A');
+    await page.waitForFunction((expected) => typeof fsState !== 'undefined' && fsState && fsState.cur === expected, { polling: 100 }, vaultAPath);
+    assert.equal(await page.evaluate(() => fsState.cur), vaultAPath, 'Click sulla cartella filtrata deve navigare dentro');
+    assert.equal(await page.$eval('#fsFilterInput', el => el.value), '', 'Il filtro deve azzerarsi dopo la navigazione');
+
+    // Il pulsante Su deve tornare al genitore reale
+    await page.evaluate(() => document.getElementById('btnFsUp').click());
+    await page.waitForFunction((expected) => typeof fsState !== 'undefined' && fsState && fsState.cur === expected, { polling: 100 }, tmp);
+    assert.equal(await page.evaluate(() => fsState.cur), tmp, 'Il pulsante Su deve tornare al genitore reale');
+
+    // Invio nel filtro con un solo risultato cartella: apre la cartella
+    await page.type('#fsFilterInput', 'Libro-B');
+    await wait(100);
+    await page.focus('#fsFilterInput');
+    await page.keyboard.press('Enter');
+    const vaultBPath = path.join(tmp, 'Libro-B');
+    await page.waitForFunction((expected) => typeof fsState !== 'undefined' && fsState && fsState.cur === expected, { polling: 100 }, vaultBPath);
+    assert.equal(await page.evaluate(() => fsState.cur), vaultBPath, 'Invio su un unico risultato cartella deve aprirla');
+
+    // Invio nel filtro su un unico FILE in modalita' "dirs" non deve confermare nulla:
+    // il modal resta aperto, la cartella corrente non cambia e nulla viene selezionato.
+    await page.type('#fsFilterInput', 'book.yaml');
+    await wait(100);
+    await page.focus('#fsFilterInput');
+    await page.keyboard.press('Enter');
+    await wait(300);
+    assert.equal(await page.$eval('#fsModal', el => el.classList.contains('hidden')), false, 'Invio su un file in modalita dirs non deve chiudere il modal');
+    assert.equal(await page.evaluate(() => fsState && fsState.cur), vaultBPath, 'Invio su un file in modalita dirs non deve cambiare cartella');
+    assert.equal(await page.evaluate(() => fsState && fsState.selectedFiles ? fsState.selectedFiles.size : -1), 0, 'Invio su un file in modalita dirs non deve selezionare nulla');
 
     // Chiudi file browser
     await page.evaluate(() => document.getElementById('btnFsCancel').click());

@@ -261,15 +261,15 @@ func getQuickDirs(wsDir string) map[string]string {
 	home, err := os.UserHomeDir()
 	if err == nil && home != "" {
 		quick["home"] = home
-		docs := filepath.Join(home, "Documents")
+		docs := xdgUserDir("XDG_DOCUMENTS_DIR", "Documents")
 		if st, err := os.Stat(docs); err == nil && st.IsDir() {
 			quick["documents"] = docs
 		}
-		desktop := filepath.Join(home, "Desktop")
+		desktop := xdgUserDir("XDG_DESKTOP_DIR", "Desktop")
 		if st, err := os.Stat(desktop); err == nil && st.IsDir() {
 			quick["desktop"] = desktop
 		}
-		downloads := filepath.Join(home, "Downloads")
+		downloads := xdgUserDir("XDG_DOWNLOAD_DIR", "Downloads")
 		if st, err := os.Stat(downloads); err == nil && st.IsDir() {
 			quick["downloads"] = downloads
 		}
@@ -354,7 +354,7 @@ func apiRecents(w http.ResponseWriter, r *http.Request) {
 	ws := cfg.WorkspaceDir
 	if ws == "" {
 		if home, err := os.UserHomeDir(); err == nil {
-			docs := filepath.Join(home, "Documents")
+			docs := xdgUserDir("XDG_DOCUMENTS_DIR", "Documents")
 			if st, err := os.Stat(docs); err == nil && st.IsDir() {
 				ws = docs
 			} else {
@@ -506,7 +506,7 @@ func apiCloseBook(w http.ResponseWriter, r *http.Request) {
 	st := State{Vault: ""}
 	if home, err := os.UserHomeDir(); err == nil {
 		st.HomeDir = home
-		docs := filepath.Join(home, "Documents")
+		docs := xdgUserDir("XDG_DOCUMENTS_DIR", "Documents")
 		if fileExists(docs) {
 			st.DocsDir = docs
 		} else {

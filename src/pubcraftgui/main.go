@@ -887,13 +887,142 @@ func isSpecialUserDir(dir string) bool {
 		if dir == home {
 			return true
 		}
-		if dir == filepath.Join(home, "Desktop") ||
-			dir == filepath.Join(home, "Downloads") ||
-			dir == filepath.Join(home, "Documents") {
-			return true
+		candidates := []string{
+			filepath.Join(home, "Desktop"),
+			filepath.Join(home, "Downloads"),
+			filepath.Join(home, "Documents"),
+			xdgUserDir("XDG_DESKTOP_DIR", "Desktop"),
+			xdgUserDir("XDG_DOCUMENTS_DIR", "Documents"),
+			xdgUserDir("XDG_DOWNLOAD_DIR", "Downloads"),
+		}
+		for _, cand := range candidates {
+			if cand == "" {
+				continue
+			}
+			if dir == filepath.Clean(cand) {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// expandHomePath espande "~" e "~/..." nella home reale dell'utente.
+func expandHomePath(p string) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return p
+	}
+	if p == "~" {
+		return home
+	}
+	return filepath.Join(home, p[2:])
+}
+
+// xdgUserDirsPath restituisce il percorso di user-dirs.dirs (XDG_CONFIG_HOME
+// oppure $HOME/.config). Stringa vuota se la home non è disponibile.
+// Un XDG_CONFIG_HOME relativo (non conforme alla specifica XDG) viene ignorato
+// e si ricade su $HOME/.config.
+func xdgUserDirsPath() string {
+	if cfgDir := expandHomePath(strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME"))); cfgDir != "" && filepath.IsAbs(cfgDir) {
+		return filepath.Join(cfgDir, "user-dirs.dirs")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config", "user-dirs.dirs")
+}
+
+// readXDGUserDirValue legge una chiave da user-dirs.dirs ed espande $HOME/ e ~/.
+func readXDGUserDirValue(key, home string) string {
+	p := xdgUserDirsPath()
+	if p == "" {
+		return ""
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	content := strings.TrimPrefix(string(data), "\ufeff")
+	for _, raw := range strings.Split(content, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		eq := strings.Index(line, "=")
+		if eq <= 0 {
+			continue
+		}
+		if strings.TrimSpace(line[:eq]) != key {
+			continue
+		}
+		val := strings.TrimSpace(line[eq+1:])
+		val = stripXDGInlineComment(val)
+		val = strings.TrimSpace(val)
+		if len(val) >= 2 {
+			if (val[0] == '"' && val[len(val)-1] == '"') ||
+				(val[0] == '\'' && val[len(val)-1] == '\'') {
+				val = val[1 : len(val)-1]
+			}
+		}
+		val = strings.TrimSpace(val)
+		if val == "" {
+			continue
+		}
+		if val == "$HOME" || val == "~" {
+			val = home
+		} else if strings.HasPrefix(val, "$HOME/") {
+			val = filepath.Join(home, filepath.FromSlash(val[len("$HOME/"):]))
+		} else if strings.HasPrefix(val, "~/") {
+			val = filepath.Join(home, filepath.FromSlash(val[2:]))
+		}
+		if !filepath.IsAbs(val) {
+			continue
+		}
+		return filepath.Clean(val)
+	}
+	return ""
+}
+
+// stripXDGInlineComment rimuove un eventuale commento inline (`# ...`) che
+// segue il valore, rispettando le virgolette (uno `#` dentro le virgolette
+// resta parte del valore).
+func stripXDGInlineComment(s string) string {
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		if c == '"' || c == '\'' {
+			quote = c
+			continue
+		}
+		if c == '#' {
+			return strings.TrimSpace(s[:i])
+		}
+	}
+	return s
+}
+
+// xdgUserDir risolve una cartella utente XDG (Desktop, Documents, Downloads)
+// usando user-dirs.dirs se presente, altrimenti il nome inglese sotto la home.
+func xdgUserDir(key, fallbackName string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	if val := readXDGUserDirValue(key, home); val != "" {
+		return val
+	}
+	return filepath.Join(home, fallbackName)
 }
 
 func autoInitVaultFromMarkdown(dir string) *Book {
@@ -1168,17 +1297,17 @@ func apiState(w http.ResponseWriter, r *http.Request) {
 	st := State{Vault: vDir}
 	if home, err := os.UserHomeDir(); err == nil {
 		st.HomeDir = home
-		docs := filepath.Join(home, "Documents")
+		docs := xdgUserDir("XDG_DOCUMENTS_DIR", "Documents")
 		if fileExists(docs) {
 			st.DocsDir = docs
 		} else {
 			st.DocsDir = home
 		}
-		desktop := filepath.Join(home, "Desktop")
+		desktop := xdgUserDir("XDG_DESKTOP_DIR", "Desktop")
 		if fileExists(desktop) {
 			st.DesktopDir = desktop
 		}
-		downloads := filepath.Join(home, "Downloads")
+		downloads := xdgUserDir("XDG_DOWNLOAD_DIR", "Downloads")
 		if fileExists(downloads) {
 			st.DownloadsDir = downloads
 		}
@@ -1478,8 +1607,10 @@ func apiNewProject(w http.ResponseWriter, r *http.Request) {
 	req.ParentDir = strings.TrimSpace(req.ParentDir)
 	if req.ParentDir == "" {
 		home, _ := os.UserHomeDir()
-		req.ParentDir = filepath.Join(home, "Documents")
-		if !fileExists(req.ParentDir) {
+		docs := xdgUserDir("XDG_DOCUMENTS_DIR", "Documents")
+		if docs != "" && fileExists(docs) {
+			req.ParentDir = docs
+		} else {
 			req.ParentDir = home
 		}
 	}
@@ -1564,11 +1695,11 @@ func apiFS(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimSpace(r.URL.Query().Get("path"))
 	home, _ := os.UserHomeDir()
 	cfg := loadUserConfig()
-	if path == "" || path == "~" {
+	if path == "" {
 		if cfg.WorkspaceDir != "" && fileExists(cfg.WorkspaceDir) {
 			path = cfg.WorkspaceDir
 		} else if home != "" {
-			docs := filepath.Join(home, "Documents")
+			docs := xdgUserDir("XDG_DOCUMENTS_DIR", "Documents")
 			if fileExists(docs) {
 				path = docs
 			} else {
@@ -1577,6 +1708,8 @@ func apiFS(w http.ResponseWriter, r *http.Request) {
 		} else {
 			path = "."
 		}
+	} else {
+		path = expandHomePath(path)
 	}
 	st, err := os.Stat(path)
 	if err != nil || !st.IsDir() {
@@ -1613,7 +1746,13 @@ func apiFS(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(name, ".") {
 			continue
 		}
-		if e.IsDir() {
+		isDir := e.IsDir()
+		if !isDir && e.Type()&os.ModeSymlink != 0 {
+			if info, err2 := os.Stat(filepath.Join(path, name)); err2 == nil && info.IsDir() {
+				isDir = true
+			}
+		}
+		if isDir {
 			lowExt := strings.ToLower(filepath.Ext(name))
 			if mode == "files" && exts != nil && exts[lowExt] && (lowExt == ".scriv" || lowExt == ".scrivtemplate") {
 				if info, err2 := e.Info(); err2 == nil {

@@ -6306,7 +6306,7 @@ async function runBuild(kind, params = {}) {
 
 /* ------------------------------ picker di file/cartelle (cross-platform) */
 
-let fsState = null; // {mode:"dirs"|"files", exts, resolve, cur, sel, selectedFiles: Set, lastClickedIndex: number}
+let fsState = null; // {mode:"dirs"|"files", exts, resolve, cur, parent, sel, selectedFiles: Set, lastClickedIndex: number}
 
 let fsLastItems = [];
 
@@ -6317,6 +6317,7 @@ function pickPath(mode, exts, title) {
       exts: exts || "",
       resolve,
       cur: "",
+      parent: "",
       sel: null,
       selectedFiles: new Set(),
       lastClickedIndex: -1,
@@ -6332,14 +6333,16 @@ function pickPath(mode, exts, title) {
   });
 }
 
+function filteredFsItems(items = fsLastItems) {
+  const filter = ($("fsFilterInput")?.value || "").toLowerCase().trim();
+  if (!filter) return items;
+  return items.filter(it => it.name.toLowerCase().includes(filter));
+}
+
 function renderFsList(items) {
   const ul = $("fsList");
   ul.innerHTML = "";
-  const filter = ($("fsFilterInput")?.value || "").toLowerCase().trim();
-  let filtered = items;
-  if (filter) {
-    filtered = items.filter(it => it.name.toLowerCase().includes(filter));
-  }
+  const filtered = filteredFsItems(items);
 
   // Click sullo sfondo della lista per deselezionare
   ul.onclick = (e) => {
@@ -6440,6 +6443,8 @@ async function fsBrowse(p) {
   const res = await fetch(url).then((r) => r.json());
   if (res.error) { alert(res.error); return; }
   fsState.cur = res.path;
+  fsState.parent = res.parent || "";
+  if ($("fsFilterInput")) $("fsFilterInput").value = "";
   fsState.sel = null;
   fsState.selectedFiles = new Set();
   fsState.lastClickedIndex = -1;
@@ -9588,7 +9593,7 @@ $("btnFsCancel").addEventListener("click", fsCancel);
 $("btnFsOpenFolder")?.addEventListener("click", fsOpenCurrentFolder);
 $("btnFsSelect").addEventListener("click", fsSelect);
 $("btnFsNew").addEventListener("click", newFolderInCurrent);
-$("btnFsUp").addEventListener("click", () => fsBrowse(null));
+$("btnFsUp").addEventListener("click", () => fsBrowse(fsState && fsState.parent ? fsState.parent : null));
 document.querySelectorAll("#fsQuick .q").forEach((b) =>
   b.addEventListener("click", () => fsBrowse(b.dataset.p)));
 $("fsModal").addEventListener("click", (e) => {
@@ -11398,6 +11403,23 @@ $("btnFsSetAsWorkspace")?.addEventListener("click", () => {
   if (fsState && fsState.cur) setAsWorkspace(fsState.cur);
 });
 $("fsFilterInput")?.addEventListener("input", () => renderFsList(fsLastItems));
+$("fsFilterInput")?.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || !fsState) return;
+  e.preventDefault();
+  const filtered = filteredFsItems();
+  if (filtered.length !== 1) return;
+  const it = filtered[0];
+  if (it.dir) {
+    fsBrowse(fsState.cur + "/" + it.name);
+  } else if (fsState.mode === "files") {
+    // In modalita' "dirs" Invio su un file non conferma nulla: fsSelect()
+    // risolverebbe la cartella corrente e chiuderebbe il modal.
+    fsState.selectedFiles = new Set([it.name]);
+    fsState.sel = it.name;
+    fsState.lastClickedIndex = -1;
+    fsSelect();
+  }
+});
 
 // Modal Segnala un problema / Bug Report (MCP & Diagnostica)
 let currentReportId = "";
