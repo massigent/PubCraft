@@ -104,3 +104,10 @@ Ruoli: l'agente principale (Claude) dirige e supervisiona (piano, criteri di acc
 - Dopo il lancio verificare che il processo giri e che i file cambino; se esce senza modifiche, leggere l'output, correggere e rilanciare.
 - A fine lavoro l'agente principale esegue direttamente la verifica: `make check` (e `cd tests && npm test` se tocca la parte browser), e controlla il diff. Se non va, rimanda al delegato con lo stesso `--session-id`.
 - Riferire all'utente solo l'esito finale.
+
+## Contesto lungo: /clear con passaggio di consegne (regola, dicembre 2026)
+Il costo dei token cresce con la lunghezza della sessione (ogni turno rilegge tutto il contesto). Quindi:
+1. **Appena un compito è chiuso** (o a ~120k token di contesto, o dopo ~150 turni se non vedi la dimensione), **fermati** e non iniziarne un altro nella stessa sessione. Mai nel mezzo di un debug: prima porta il lavoro a un punto stabile.
+2. Aggiorna `HANDOFF.md` nella root del repo (se esiste già, mantieni la sua struttura e metti in cima «Prossimo passo»): obiettivo, cosa è fatto (sha dei commit), cosa resta, file e decisioni chiave, comandi da rilanciare, rischi aperti. Breve e preciso: chi riparte da zero deve capire solo da lì.
+3. Scrivi a Massimo, come ultima cosa del messaggio: «Contesto lungo: fai `/clear` e incolla questo prompt:» seguito da un prompt di avvio breve (es. «Leggi AGENTS.md e HANDOFF.md, poi continua da: …»). Tu non puoi eseguire `/clear`: lo fa lui.
+4. Non mettere nel passaggio segreti, token o dati personali.
