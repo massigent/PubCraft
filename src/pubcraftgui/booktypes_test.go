@@ -1,10 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 // Il vocabolario di booktypes.go deve restare allineato a src/pubcraft.c
@@ -24,6 +26,75 @@ func TestChapterTypeInferenceSharedCases(t *testing.T) {
 		}
 		if got := inferChapterType(fields[0], fields[1]); got != fields[2] {
 			t.Errorf("line %d: inferChapterType(%q, %q) = %q, want %q", n+1, fields[0], fields[1], got, fields[2])
+		}
+	}
+}
+
+// Fail on toolchain Unicode changes rather than silently diverging from C.
+func TestChapterUnicodeTableParity(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "chapter_unicode_letters.h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type interval struct{ lo, hi rune }
+	var ranges []interval
+	for _, line := range strings.Split(string(data), "\n") {
+		var lo, hi uint32
+		if n, _ := fmt.Sscanf(strings.TrimSpace(line), "{0x%X, 0x%X},", &lo, &hi); n == 2 {
+			if lo < 128 || hi < lo || len(ranges) > 0 && lo <= uint32(ranges[len(ranges)-1].hi) {
+				t.Fatalf("invalid range: %s", line)
+			}
+			ranges = append(ranges, interval{rune(lo), rune(hi)})
+		}
+	}
+	i := 0
+	for r := rune(128); r <= unicode.MaxRune; r++ {
+		for i < len(ranges) && ranges[i].hi < r {
+			i++
+		}
+		got := i < len(ranges) && ranges[i].lo <= r
+		if got != unicode.IsLetter(r) {
+			t.Fatalf("C Unicode table differs at U+%04X", r)
+		}
+	}
+}
+
+func TestChapterFrontmatterTypePrecedence(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"a.md": "---\ntitle: Colophon\ntype: dedication\n---\nBody\n",
+		"b.md": "---\ntitle: Colophon\n---\nBody\n",
+		"c.md": "---\ntitle: Colophon\ntype: dedication\n---\nBody\n",
+		"d.md": "---\ntitle: Colophon\n---\nBody\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(dir, "book.yaml")
+	yaml := "title: Test\nchapters:\n- file: a.md\n- file: b.md\n- file: c.md\n  type: epigraph\n- file: d.md\n  title: Ordinary\n"
+	if err := os.WriteFile(path, []byte(yaml), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := parseBookYAML(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"dedication", "copyright", "epigraph", "chapter"} {
+		if b.Chapters[i].Type != want {
+			t.Errorf("chapter %d: got %q, want %q", i, b.Chapters[i].Type, want)
+		}
+	}
+	if err := writeBookYAMLAtLocked(path, b); err != nil {
+		t.Fatal(err)
+	}
+	b, err = parseBookYAML(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"dedication", "copyright", "epigraph", "chapter"} {
+		if b.Chapters[i].Type != want {
+			t.Errorf("round trip %d: got %q, want %q", i, b.Chapters[i].Type, want)
 		}
 	}
 }

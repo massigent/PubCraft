@@ -8,7 +8,7 @@ if [ ! -x "$BIN" ]; then
 fi
 
 BIN_ABS="$(cd "$(dirname "$BIN")" && pwd)/$(basename "$BIN")"
-TMP_DIR=$(mktemp -d /tmp/pubcraft-tests-XXXXXX)
+TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/pubcraft-tests-XXXXXX")
 trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 
 echo "===> Avvio suite di test per PubCraft ($BIN) in $TMP_DIR"
@@ -738,7 +738,7 @@ echo "  ✔ titoli di capitolo con Markdown reso (stampa, EPUB, nav) e testo pur
 mkdir -p "$TMP_DIR/v18/images"
 for img in 1 2 3; do printf 'synthetic-image-%s' "$img" > "$TMP_DIR/v18/images/$img.png"; done
 printf 'title: Inline\nauthor: Test\nchapters:\n- file: c.md\n  title: Inline\n' > "$TMP_DIR/v18/book.yaml"
-printf 'Prima ![x](images/1.png) mezzo ![insicura](../outside.png) dopo ![y](images/2.png) fine\n![inizio](images/2.png) altro ![z](images/3.png) conclusione e ![incompleta\n' > "$TMP_DIR/v18/c.md"
+printf 'Prima ![x](./images/1.png) mezzo ![insicura](../outside.png) dopo ![y](images/2.png) fine\n![inizio](images/2.png) altro ![z](images/3.png) conclusione e ![incompleta\n' > "$TMP_DIR/v18/c.md"
 "$BIN" build "$TMP_DIR/v18" "$TMP_DIR/v18/out.epub" >/dev/null
 INLINE_XHTML=$(unzip -p "$TMP_DIR/v18/out.epub" OEBPS/chap001.xhtml)
 for img in 1 2 3; do printf '%s' "$INLINE_XHTML" | grep -q "images/$img.png" || { echo "FALLITO: immagine inline $img non esportata." >&2; exit 1; }; done
@@ -749,6 +749,24 @@ done
 INLINE_PRINT=$(<"$TMP_DIR/v18/print/print.html")
 for img in 1 2 3; do printf '%s' "$INLINE_PRINT" | grep -q "images/$img.png" || { echo "FALLITO: immagine inline $img non inclusa nella stampa." >&2; exit 1; }; done
 printf '%s' "$INLINE_PRINT" | grep -q 'conclusione' || { echo "FALLITO: testo dopo più immagini perso in stampa." >&2; exit 1; }
+# Invalid, code, escaped and crossing emphasis references must remain text;
+# a later valid image must still be split out without losing surrounding text.
+cat > "$TMP_DIR/v18/c.md" <<'EOF'
+Invalid ![bad] gap (images/1.png) tail
+Code `![code](images/1.png)` tail
+Escape \![escaped](images/1.png) tail
+Emphasis *before ![em](images/1.png) after* tail
+Bold **before ![bold](images/1.png) after** tail
+Nested *before **inside ![nested](images/1.png) after** end* tail
+Valid ![ok](./images/2.png) final
+EOF
+"$BIN" build "$TMP_DIR/v18" "$TMP_DIR/v18/out.epub" >/dev/null
+INLINE_XHTML=$(unzip -p "$TMP_DIR/v18/out.epub" OEBPS/chap001.xhtml)
+for text in nvalid gap Code code Escape escaped Emphasis before after Bold bold Nested nested Valid final; do
+    printf '%s' "$INLINE_XHTML" | grep -q "$text" || { echo "FALLITO: testo inline '$text' perso." >&2; exit 1; }
+done
+[ "$(printf '%s' "$INLINE_XHTML" | grep -o '<figure>' | wc -l)" -eq 1 ] || { echo "FALLITO: riferimenti inline non validi estratti come immagini." >&2; exit 1; }
+printf '%s' "$INLINE_XHTML" | grep -q 'src="images/2.png"' || { echo "FALLITO: prefisso ./images/ non normalizzato." >&2; exit 1; }
 
 # Regression: i nomi dei capitoli non devono classificare per sottostringa.
 mkdir -p "$TMP_DIR/v20"
@@ -765,11 +783,25 @@ chmod +x "$TMP_DIR/failbin/zip"
 printf 'title: Atomic\nauthor: Test\nchapters:\n- file: c.md\n  title: Atomic\n' > "$TMP_DIR/v19/book.yaml"
 printf 'Testo.\n' > "$TMP_DIR/v19/c.md"
 printf 'OLD-EPUB-BYTES' > "$TMP_DIR/v19/out.epub"
+printf 'UNRELATED' > "$TMP_DIR/v19/.pc-unrelated"
 cp "$TMP_DIR/v19/out.epub" "$TMP_DIR/v19/expected.epub"
 if PATH="$TMP_DIR/failbin:$PATH" "$BIN" build "$TMP_DIR/v19" "$TMP_DIR/v19/out.epub" >/dev/null 2>&1; then
     echo "FALLITO: export EPUB doveva fallire con zip guasto." >&2; exit 1
 fi
 cmp "$TMP_DIR/v19/expected.epub" "$TMP_DIR/v19/out.epub" || { echo "FALLITO: EPUB precedente modificato dopo errore zip." >&2; exit 1; }
+printf '#!/bin/sh\nexit 0\n' > "$TMP_DIR/failbin/zip"
+if PATH="$TMP_DIR/failbin:$PATH" "$BIN" build "$TMP_DIR/v19" "$TMP_DIR/v19/out.epub" >/dev/null 2>&1; then
+    echo "FALLITO: export senza EPUB doveva fallire." >&2; exit 1
+fi
+cmp "$TMP_DIR/v19/expected.epub" "$TMP_DIR/v19/out.epub" || { echo "FALLITO: EPUB precedente modificato da zip vuoto." >&2; exit 1; }
+[ "$(<"$TMP_DIR/v19/.pc-unrelated")" = UNRELATED ] || { echo "FALLITO: file estraneo modificato." >&2; exit 1; }
+if find "$TMP_DIR/v19" -maxdepth 1 -type d -name '.pc-*' | grep -q .; then
+    echo "FALLITO: directory temporanea EPUB non rimossa." >&2; exit 1
+fi
+# Near NAME_MAX: the temporary name must not extend the destination basename.
+LONG_NAME=$(printf '%0240d' 0).epub
+"$BIN" build "$TMP_DIR/v19" "$TMP_DIR/v19/$LONG_NAME" >/dev/null
+[ -s "$TMP_DIR/v19/$LONG_NAME" ] || { echo "FALLITO: nome EPUB lungo." >&2; exit 1; }
 echo "  ✔ immagine inline/testo conservati e sostituzione EPUB atomica verificata."
 
 echo "=========================================================="

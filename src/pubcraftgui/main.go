@@ -529,14 +529,40 @@ func parseBookYAML(path string) (*Book, error) {
 	if err != nil {
 		return nil, fmt.Errorf("metadati non validi in %s: %w", path, err)
 	}
-	// Titoli mancanti e tipi derivati.
+	// Resolve metadata in the same order as the CLI before persisting inferred types.
 	for i := range b.Chapters {
-		if b.Chapters[i].Title == "" {
-			ext := filepath.Ext(b.Chapters[i].File)
-			b.Chapters[i].Title = strings.TrimSuffix(b.Chapters[i].File, ext)
+		ch := &b.Chapters[i]
+		var fmTitle, fmType string
+		if ch.Title == "" || ch.Type == "" {
+			if p, err := containedFile(filepath.Dir(path), ch.File, true); err == nil {
+				if data, err := os.ReadFile(p); err == nil {
+					if head, _, ok := splitFrontmatter(stripBOM(string(data))); ok {
+						for _, line := range strings.Split(head, "\n")[1:] {
+							if k, v, ok := cutKV(strings.TrimSpace(line)); ok {
+								switch k {
+								case "title":
+									fmTitle = strings.Trim(v, `"'`)
+								case "type":
+									fmType = strings.Trim(v, `"'`)
+								}
+							}
+						}
+					}
+				}
+			}
 		}
-		if b.Chapters[i].Type == "" {
-			b.Chapters[i].Type = inferChapterType(b.Chapters[i].File, b.Chapters[i].Title)
+		if ch.Title == "" {
+			ch.Title = fmTitle
+			if ch.Title == "" {
+				ext := filepath.Ext(ch.File)
+				ch.Title = strings.TrimSuffix(ch.File, ext)
+			}
+		}
+		if ch.Type == "" {
+			ch.Type = fmType
+			if ch.Type == "" {
+				ch.Type = inferChapterType(ch.File, ch.Title)
+			}
 		}
 	}
 	// Tipi espliciti non riconosciuti: avvisa senza toccare i contenuti.

@@ -1285,7 +1285,9 @@ static void pc_tmp_dir(char *buf, size_t sz, const char *prefix) {
     if (!tmp) tmp = ".";
     snprintf(buf, sz, "%s/%s-XXXXXX", tmp, prefix);
 #else
-    snprintf(buf, sz, "/tmp/%s-XXXXXX", prefix);
+    const char *tmp = getenv("TMPDIR");
+    if (!tmp || !*tmp) tmp = "/tmp";
+    snprintf(buf, sz, "%s/%s-XXXXXX", tmp, prefix);
 #endif
     if (!pc_mkdtemp(buf)) die("pc_mkdtemp");
 }
@@ -3139,19 +3141,38 @@ static int export_epub_book(Book *bk, const char *imgd, const char *outepub, int
     free(tocv);
     tocv = NULL;
 
-    char tmp_outepub[PATH_MAX];
-    snprintf(tmp_outepub, sizeof tmp_outepub, "%s.tmp-%ld", abs_outepub, (long)getpid());
+    /* A private, exclusively created directory in the destination filesystem
+     * avoids collisions and makes the final replacement atomic. */
+    char tmp_dir[PATH_MAX], tmp_outepub[PATH_MAX];
+    const char *slash = strrchr(abs_outepub, '/');
 #ifdef _WIN32
-    int rc = write_stored_epub(buildt, tmp_outepub);
-#else
-    char *qb = sh_quote(buildt), *qo = sh_quote(tmp_outepub);
-    char cmd[PATH_MAX * 3];
-    snprintf(cmd, sizeof cmd,
-             "cd %s && rm -f %s && zip -X0 -q %s mimetype >/dev/null && "
-             "zip -rDX9 -q %s . -x mimetype >/dev/null", qb, qo, qo, qo);
-    free(qb); free(qo);
-    int rc = run_cmd_status(cmd);
+    const char *backslash = strrchr(abs_outepub, '\\');
+    if (backslash && (!slash || backslash > slash)) slash = backslash;
 #endif
+    size_t dirlen = slash ? (size_t)(slash - abs_outepub + 1) : 0;
+    int rc = 1, have_tmp = 0;
+    if (dirlen + sizeof ".pc-XXXXXX/out.epub" <= sizeof tmp_dir) {
+        memcpy(tmp_dir, abs_outepub, dirlen);
+        strcpy(tmp_dir + dirlen, ".pc-XXXXXX");
+        if (pc_mkdtemp(tmp_dir)) {
+            have_tmp = 1;
+            memcpy(tmp_outepub, tmp_dir, dirlen + sizeof ".pc-XXXXXX" - 1);
+            strcpy(tmp_outepub + dirlen + sizeof ".pc-XXXXXX" - 1, "/out.epub");
+#ifdef _WIN32
+            rc = write_stored_epub(buildt, tmp_outepub);
+#else
+            char *qb = sh_quote(buildt), *qo = sh_quote(tmp_outepub);
+            char cmd[PATH_MAX * 3];
+            snprintf(cmd, sizeof cmd,
+                     "cd %s && zip -X0 -q %s mimetype >/dev/null && "
+                     "zip -rDX9 -q %s . -x mimetype >/dev/null", qb, qo, qo);
+            free(qb); free(qo);
+            rc = run_cmd_status(cmd);
+#endif
+        }
+    }
+    struct stat st;
+    if (rc == 0 && (stat(tmp_outepub, &st) != 0 || st.st_size <= 0)) rc = 1;
     if (rc == 0) {
 #ifdef _WIN32
         if (!MoveFileExA(tmp_outepub, abs_outepub, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) rc = 1;
@@ -3159,9 +3180,15 @@ static int export_epub_book(Book *bk, const char *imgd, const char *outepub, int
         if (rename(tmp_outepub, abs_outepub) != 0) rc = 1;
 #endif
     }
-    if (rc != 0) remove(tmp_outepub);
-    struct stat st;
-    if (rc == 0 && stat(abs_outepub, &st) == 0 && st.st_size > 0) {
+    if (have_tmp) {
+        if (rc != 0) remove(tmp_outepub);
+#ifdef _WIN32
+        _rmdir(tmp_dir);
+#else
+        rmdir(tmp_dir);
+#endif
+    }
+    if (rc == 0) {
         printf("EPUB scritto in %s (%zu capitoli)\n", abs_outepub, bk->nch);
         if (kindle) {
             printf("\nChecklist pubblicazione Kindle (KDP):\n");
@@ -4978,13 +5005,40 @@ static const char *find_frontmatter_close(const char *md) {
     }
     return NULL;
 }
+#include "chapter_unicode_letters.h"
+
+static int chapter_unicode_letter(unsigned int r) {
+    size_t lo = 0, hi = sizeof chapter_letter_ranges / sizeof chapter_letter_ranges[0];
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (r < chapter_letter_ranges[mid].lo) hi = mid;
+        else if (r > chapter_letter_ranges[mid].hi) lo = mid + 1;
+        else return 1;
+    }
+    return 0;
+}
+
 static void normalize_chapter_name(const char *src, char *out, size_t cap) {
     size_t n = 0;
     int pending_space = 0;
-    for (const unsigned char *p = (const unsigned char *)src; *p && n + 1 < cap; p++) {
-        if (isalnum(*p)) {
+    const unsigned char *p = (const unsigned char *)src;
+    while (*p && n + 1 < cap) {
+        unsigned int r = *p++;
+        if (r >= 0x80) {
+            unsigned int value = 0, min = 0;
+            int count = 0;
+            if (r >= 0xc2 && r <= 0xdf) { value = r & 31; count = 1; min = 0x80; }
+            else if (r >= 0xe0 && r <= 0xef) { value = r & 15; count = 2; min = 0x800; }
+            else if (r >= 0xf0 && r <= 0xf4) { value = r & 7; count = 3; min = 0x10000; }
+            int i = 0;
+            while (i < count && p[i] && (p[i] & 0xc0) == 0x80) { value = (value << 6) | (p[i] & 63); i++; }
+            if (count && i == count && value >= min && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff)) { p += count; r = value; }
+            else r = 0xfffd;
+        }
+        int ascii_word = (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9');
+        if (ascii_word || (r >= 128 && chapter_unicode_letter(r))) {
             if (pending_space && n && n + 1 < cap) out[n++] = ' ';
-            out[n++] = (char)tolower(*p);
+            if (n + 1 < cap) out[n++] = ascii_word ? (char)(r >= 'A' && r <= 'Z' ? r + 32 : r) : '\1';
             pending_space = 0;
         } else if (n) pending_space = 1;
     }
@@ -5050,13 +5104,52 @@ static void add_inline_text_segment(Chapter *c, const char *start, size_t len) {
     if (text) { chap_add_seg(c, SEG_TEXT, text, NULL, NULL); free(text); }
 }
 
+/* Do not split inside code or an open emphasis delimiter. */
+static int inline_image_in_span(const char *line, const char *image) {
+    int emphasis = 0;
+    for (const char *p = line; p < image;) {
+        if (*p == '\\' && p + 1 < image) { p += 2; continue; }
+        if (*p == '`') {
+            const char *start = p;
+            while (*p == '`') p++;
+            size_t count = (size_t)(p - start);
+            const char *q = p;
+            while (*q) {
+                if (*q != '`') { q++; continue; }
+                const char *end = q;
+                while (*end == '`') end++;
+                if ((size_t)(end - q) == count) {
+                    if (image < end) return 1;
+                    p = end;
+                    break;
+                }
+                q = end;
+            }
+            continue;
+        }
+        if (*p == '*' || *p == '_') {
+            char mark = *p;
+            const char *start = p;
+            while (p < image && *p == mark) p++;
+            size_t count = (size_t)(p - start);
+            int shift = mark == '*' ? 0 : 2;
+            if (count & 1) emphasis ^= 1 << shift;
+            if ((count / 2) & 1) emphasis ^= 2 << shift;
+        } else p++;
+    }
+    return emphasis != 0;
+}
+
 static int add_inline_image_segments(Chapter *c, const char *vdir, const char *line) {
     const char *cursor = line, *search = line;
     int found = 0;
     while ((search = strstr(search, "![")) != NULL) {
         const char *im = search;
+        size_t escapes = 0;
+        for (const char *p = im; p > line && p[-1] == '\\'; p--) escapes++;
+        if ((escapes & 1) || inline_image_in_span(line, im)) { search = im + 2; continue; }
         const char *cb = strchr(im + 2, ']');
-        const char *op = cb ? strchr(cb + 1, '(') : NULL;
+        const char *op = cb && cb[1] == '(' ? cb + 1 : NULL;
         const char *cl = op ? strchr(op + 1, ')') : NULL;
         const char *nested = strstr(im + 2, "![");
         if (!cb || !op || !cl || (nested && nested < cl)) { search = im + 2; continue; }
@@ -5078,8 +5171,8 @@ static int add_inline_image_segments(Chapter *c, const char *vdir, const char *l
         }
         add_inline_text_segment(c, cursor, (size_t)(im - cursor));
         const char *rel = src;
+        if (!strncmp(rel, "./", 2)) rel += 2;
         if (!strncmp(rel, "images/", 7)) rel += 7;
-        else if (!strncmp(rel, "./", 2)) rel += 2;
         chap_add_seg(c, SEG_IMAGE, rel, NULL, *cap ? cap : NULL);
         free(cap); free(src);
         found = 1;

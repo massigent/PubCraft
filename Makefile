@@ -32,7 +32,7 @@ check-release-version:
 macos-universal: check-release-version
 	python3 scripts/build_macos_universal.py --min-version $(MACOS_MIN_VERSION)
 
-$(BIN): $(SRC)
+$(BIN): $(SRC) src/chapter_unicode_letters.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ $<
 
@@ -102,7 +102,7 @@ verify-macos-release:
 
 # Test interni del C (politica degli indici): include pubcraft.c con main
 # rinominato, nessun comando pubblico aggiuntivo.
-$(CHECKCORE): tests/check_core.c $(SRC)
+$(CHECKCORE): tests/check_core.c $(SRC) src/chapter_unicode_letters.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ $<
 

@@ -45,9 +45,17 @@ var chapterTypeNames = map[string][]string{
 func normalizeChapterName(s string) string {
 	var b strings.Builder
 	space := true
-	for _, r := range strings.ToLower(s) {
-		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+	for _, r := range s {
+		if r >= 'A' && r <= 'Z' {
+			b.WriteRune(r + ('a' - 'A'))
+			space = false
+		} else if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
 			b.WriteRune(r)
+			space = false
+		} else if r >= 128 && unicode.IsLetter(r) {
+			// Names in the vocabulary are ASCII; retain non-ASCII letters as
+			// a non-matching word character rather than dropping them.
+			b.WriteByte(1)
 			space = false
 		} else if !space {
 			b.WriteByte(' ')
