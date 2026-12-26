@@ -804,6 +804,17 @@ LONG_NAME=$(printf '%0240d' 0).epub
 [ -s "$TMP_DIR/v19/$LONG_NAME" ] || { echo "FALLITO: nome EPUB lungo." >&2; exit 1; }
 echo "  ✔ immagine inline/testo conservati e sostituzione EPUB atomica verificata."
 
+mkdir -p "$TMP_DIR/v20"
+printf 'title: Anonimo\nauthor: "  "\nchapters:\n- file: c.md\n  title: C\n' > "$TMP_DIR/v20/book.yaml"
+printf 'Testo.\n' > "$TMP_DIR/v20/c.md"
+"$BIN" build "$TMP_DIR/v20" "$TMP_DIR/v20/out.epub" >/dev/null
+OPF=$(unzip -p "$TMP_DIR/v20/out.epub" '*content.opf')
+grep -q 'dc:title' <<<"$OPF" || { echo "FALLITO: content.opf non letto." >&2; exit 1; }
+if grep -q 'dc:creator' <<<"$OPF"; then
+    echo "FALLITO: dc:creator presente senza autore." >&2; exit 1
+fi
+echo "  ✔ autore vuoto: nessun dc:creator nell'OPF."
+
 echo "=========================================================="
 echo " TUTTI I TEST DELLA CLI PUBCRAFT SONO STATI SUPERATI CON SUCCESSO! "
 echo "=========================================================="

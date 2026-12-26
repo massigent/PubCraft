@@ -103,6 +103,14 @@ func sendMCPError(w *bufio.Writer, id interface{}, code int, message string) {
 }
 
 func handleMCPRequest(w *bufio.Writer, req *mcpRequest) {
+	if req.Method == "" {
+		sendMCPError(w, req.ID, -32600, "Richiesta non valida: method mancante")
+		return
+	}
+	// Senza id è una notifica: JSON-RPC vieta di rispondere, anche con errore.
+	if req.ID == nil {
+		return
+	}
 	switch req.Method {
 	case "initialize":
 		sendMCPResponse(w, req.ID, map[string]interface{}{
@@ -117,10 +125,8 @@ func handleMCPRequest(w *bufio.Writer, req *mcpRequest) {
 		})
 
 	case "notifications/initialized", "initialized":
-		// Notifica di conferma client, nessuna risposta richiesta se id è nullo
-		if req.ID != nil {
-			sendMCPResponse(w, req.ID, map[string]interface{}{"status": "ok"})
-		}
+		// Alcuni client la inviano con un id: conferma.
+		sendMCPResponse(w, req.ID, map[string]interface{}{"status": "ok"})
 
 	case "ping":
 		sendMCPResponse(w, req.ID, map[string]interface{}{})
@@ -192,10 +198,10 @@ func handleMCPRequest(w *bufio.Writer, req *mcpRequest) {
 						"destination": map[string]interface{}{
 							"type":        "string",
 							"description": "Percorso del file di destinazione (opzionale, default nella home)",
-							"overwrite": map[string]interface{}{
-								"type":        "boolean",
-								"description": "Sovrascrivi il file di destinazione se esiste gia' (default false)",
-							},
+						},
+						"overwrite": map[string]interface{}{
+							"type":        "boolean",
+							"description": "Sovrascrivi il file di destinazione se esiste gia' (default false)",
 						},
 					},
 					"required": []string{"report_id"},

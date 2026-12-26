@@ -383,6 +383,86 @@ static int check_chapter_title_markdown(void) {
     return failures ? 1 : 0;
 }
 
+static int check_inline_markdown(void) {
+    static const struct { const char *in, *out; } cases[] = {
+        {"\\*letterale\\*", "*letterale*"},
+        {"2 * 3 * 4", "2 * 3 * 4"},
+        {"a ** b ** c", "a ** b ** c"},
+        {"a __ b __ c", "a __ b __ c"},
+        {"*uno* e **due** e ***tre***", "<em>uno</em> e <strong>due</strong> e <strong><em>tre</em></strong>"},
+        {"*2 * 3*", "<em>2 * 3</em>"},
+        {"*a \\* b*", "<em>a * b</em>"},
+        {"*a `*` b*", "<em>a <code>*</code> b</em>"},
+        {"`\\*`", "<code>\\*</code>"},
+        {"a*\"b\"*", "a*&quot;b&quot;*"},
+        {"l\xE2\x80\x99*\"b\"*, *fine.*\xC2\xBB", "l\xE2\x80\x99<em>&quot;b&quot;</em>, <em>fine.</em>\xC2\xBB"},
+        {"\\[non un link\\](x)", "[non un link](x)"},
+        {"[a\\]b](u\\_v)", "<a href=\"u_v\">a]b</a>"},
+        {"C:\\cartella \\\\ fine\\", "C:\\cartella \\ fine\\"},
+    };
+    int before = failures;
+    for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+        FILE *f = tmpfile();
+        CHECK(f != NULL, "tmpfile");
+        if (!f) return 1;
+        fprint_md_inline(f, cases[k].in);
+        char got[512] = "";
+        rewind(f);
+        size_t n = fread(got, 1, sizeof got - 1, f);
+        got[n] = 0;
+        fclose(f);
+        CHECK(!strcmp(got, cases[k].out), "md_inline(%s) = %s (atteso %s)", cases[k].in, got, cases[k].out);
+    }
+
+    FILE *sc = tmpfile();
+    if (sc) {
+        fprint_esc_with_first_phrase(sc, "Prima `\\*` \\* poi.");
+        char got[256] = "";
+        rewind(sc);
+        got[fread(got, 1, sizeof got - 1, sc)] = 0;
+        fclose(sc);
+        CHECK(strstr(got, "`\\*`") && !strstr(got, "` \\*"), "smallcaps: %s", got);
+    }
+
+    /* percorsi immagine: parentesi, ".." nel nome, titolo */
+    char *tmp = mk_tmpdir();
+    char p[PATH_MAX];
+    snprintf(p, sizeof p, "%s/images", tmp);
+    mkdir_p(p);
+    static const char *names[] = {"images/a(1).png", "images/b..2.png", "images/c.png"};
+    for (size_t k = 0; k < 3; k++) {
+        snprintf(p, sizeof p, "%s/%s", tmp, names[k]);
+        CHECK(write_file(p, "x", 1) == 0, "scrittura %s", p);
+    }
+    snprintf(p, sizeof p, "%s/book.yaml", tmp);
+    const char *yml = "title: T\nchapters:\n- file: c1.md\n  title: C\n";
+    write_file(p, yml, strlen(yml));
+    snprintf(p, sizeof p, "%s/c1.md", tmp);
+    const char *md = "![](images/a(1).png)\n\n![](images/b..2.png)\n\n"
+                     "2 * 3 file_name ![d](images/c.png \"Un titolo... (v)\") fine\n\n"
+                     "![](images/a\\(1\\).png)\n\n![](<images/a(1).png>)\n\n"
+                     "![](images/c.png (Titolo))\n\n*uno *due ![](images/c.png)\n\n"
+                     "![](images/../images/c.png)\n";
+    write_file(p, md, strlen(md));
+    Book bk;
+    CHECK(load_vault(tmp, &bk) == 0, "load_vault immagini");
+    CHECK(bk.nch == 1, "atteso 1 capitolo immagini, trovati %zu", bk.nch);
+    if (bk.nch == 1) {
+        int img = 0, dotdot = 0;
+        for (size_t s = 0; s < bk.chs[0].nseg; s++) {
+            Seg *sg = &bk.chs[0].segs[s];
+            if (sg->type == SEG_IMAGE) img++;
+            if (sg->type == SEG_TEXT && sg->text && strstr(sg->text, "/../")) dotdot = 1;
+        }
+        CHECK(img == 7, "immagini riconosciute: %d (attese 7)", img);
+        CHECK(dotdot, "il componente '..' deve restare rifiutato");
+    }
+    rm_rf_path(tmp);
+    free(tmp);
+    printf("inline-markdown: %s\n", failures > before ? "FAIL" : "OK");
+    return failures > before;
+}
+
 int main(int argc, char **argv) {
     int rc = check_toc_policy();
     if (check_chapter_type_inference_shared_cases() != 0) rc = 1;
@@ -390,6 +470,7 @@ int main(int argc, char **argv) {
     if (check_localized_strings() != 0) rc = 1;
     if (check_roundtrip_and_guards() != 0) rc = 1;
     if (check_loader_unescape() != 0) rc = 1;
+    if (check_inline_markdown() != 0) rc = 1;
     if (argc < 2) return rc;
     printf("pages=%d\n", count_pdf_pages(argv[1]));
     printf("status42=%d status1=%d\n", run_cmd_status("exit 42"), run_cmd_status("exit 1"));

@@ -289,6 +289,13 @@ static char *resolve_existing_path(const char *path, char *out, size_t cap) {
 #endif
 }
 
+/* Un componente ".." esce dalla cartella; "foto..2.png" è un nome normale. */
+static int has_dotdot_component(const char *path) {
+    for (const char *p = path; p; p = strchr(p, '/'), p = p ? p + 1 : NULL)
+        if (p[0] == '.' && p[1] == '.' && (p[2] == '/' || !p[2])) return 1;
+    return 0;
+}
+
 /* Verifica che vdir/file resti dentro vdir anche risolvendo i symlink
  * (symlink piantati nel vault verso /etc/passwd). Ritorna 0 se sicuro. */
 static int vault_contains(const char *vdir, const char *file) {
@@ -1493,6 +1500,74 @@ static void fprint_esc(FILE *f, const char *s) {
 #define MD_INLINE_LINKS 1u /* rendi [testo](url) come <a href> */
 #define MD_INLINE_PLAIN 2u /* nessun tag: solo testo, con le etichette dei link */
 
+/* "\\x" con x punteggiatura ASCII vale il carattere x, senza significato. */
+static int md_is_escape(const char *p) {
+    return p[0] == '\\' && (unsigned char)p[1] < 0x80 && ispunct((unsigned char)p[1]);
+}
+
+/* Prima occorrenza non escapata di c. */
+static const char *md_find_char(const char *p, char c) {
+    while (*p) {
+        if (md_is_escape(p)) { p += 2; continue; }
+        if (*p == c) return p;
+        p++;
+    }
+    return NULL;
+}
+
+/* Punteggiatura che inizia in p: ASCII, virgolette tipografiche, trattini,
+ * puntini di sospensione e caporali. */
+static int md_punct_at(const char *p) {
+    const unsigned char *u = (const unsigned char *)p;
+    if (u[0] < 0x80) return ispunct(u[0]) != 0;
+    if (u[0] == 0xC2) return u[1] == 0xAB || u[1] == 0xBB;
+    return u[0] == 0xE2 && u[1] == 0x80 &&
+           ((u[2] >= 0x90 && u[2] <= 0x9F) || u[2] == 0xA6 || u[2] == 0xB9 || u[2] == 0xBA);
+}
+
+/* Spazio o punteggiatura (o inizio testo) subito prima di p. */
+static int md_boundary_before(const char *start, const char *p) {
+    if (p == start) return 1;
+    const char *q = p - 1;
+    while (q > start && ((unsigned char)*q & 0xC0) == 0x80) q--;
+    return isspace((unsigned char)*q) || md_punct_at(q);
+}
+
+/* Regole CommonMark: un delimitatore apre solo se seguito da testo ("2 * 3"
+ * resta letterale) e, davanti a punteggiatura, solo se preceduto da spazio o
+ * punteggiatura. La chiusura è speculare. */
+static int md_can_open(const char *start, const char *run, int n) {
+    const char *after = run + n;
+    if (!*after || isspace((unsigned char)*after)) return 0;
+    return !md_punct_at(after) || md_boundary_before(start, run);
+}
+
+static int md_can_close(const char *start, const char *run, int n) {
+    if (run == start || isspace((unsigned char)run[-1])) return 0;
+    const char *after = run + n;
+    const char *q = run - 1;
+    while (q > start && ((unsigned char)*q & 0xC0) == 0x80) q--;
+    return !md_punct_at(q) || !*after || isspace((unsigned char)*after) || md_punct_at(after);
+}
+
+/* Chiusura di una sequenza di n delimitatori m: non escapata, fuori dal
+ * codice inline e preceduta da testo. */
+static const char *md_find_closer(const char *start, char m, int n) {
+    for (const char *q = start; *q;) {
+        if (md_is_escape(q)) { q += 2; continue; }
+        if (*q == '`') {
+            const char *e = strchr(q + 1, '`');
+            if (e) { q = e + 1; continue; }
+        }
+        if (q[0] == m && (n < 2 || q[1] == m) && (n < 3 || q[2] == m) &&
+            md_can_close(start - 1, q, n) &&
+            (m != '_' || !isalnum((unsigned char)q[n])))
+            return q;
+        q++;
+    }
+    return NULL;
+}
+
 static void md_inline(FILE *f, const char *s, unsigned mdflags) {
     if (!s) return;
     char *clean = xml_sanitize_utf8(s);
@@ -1502,6 +1577,11 @@ static void md_inline(FILE *f, const char *s, unsigned mdflags) {
     const int links = (mdflags & MD_INLINE_LINKS) != 0;
     const char *p = s;
     while (*p) {
+        if (md_is_escape(p)) {
+            fprint_esc_char(f, p[1]);
+            p += 2;
+            continue;
+        }
         /* Codice inline `codice` */
         if (*p == '`') {
             const char *end = strchr(p + 1, '`');
@@ -1515,15 +1595,18 @@ static void md_inline(FILE *f, const char *s, unsigned mdflags) {
         }
         /* Link [testo](url): nel corpo diventa <a>, nell'indice resta il testo */
         if (*p == '[') {
-            const char *cb = strchr(p + 1, ']');
+            const char *cb = md_find_char(p + 1, ']');
             if (cb && cb[1] == '(') {
-                const char *cp = strchr(cb + 2, ')');
+                const char *cp = md_find_char(cb + 2, ')');
                 if (cp) {
                     size_t tlen = (size_t)(cb - (p + 1));
                     char *sub = malloc(tlen + 1);
                     if (links && !plain) {
                         fputs("<a href=\"", f);
-                        for (const char *q = cb + 2; q < cp; q++) fprint_esc_char(f, *q);
+                        for (const char *q = cb + 2; q < cp; q++) {
+                            if (md_is_escape(q)) q++;
+                            fprint_esc_char(f, *q);
+                        }
                         fputs("\">", f);
                     }
                     if (sub) {
@@ -1546,16 +1629,7 @@ static void md_inline(FILE *f, const char *s, unsigned mdflags) {
                 p++;
                 continue;
             }
-            const char *q = p + 3;
-            const char *end = NULL;
-            while (*q) {
-                if (q[0] == m && q[1] == m && q[2] == m) {
-                    if (m != '_' || !isalnum((unsigned char)q[3])) {
-                        end = q; break;
-                    }
-                }
-                q++;
-            }
+            const char *end = md_can_open(s, p, 3) ? md_find_closer(p + 3, m, 3) : NULL;
             if (end && end > p + 3) {
                 if (!plain) fputs("<strong><em>", f);
                 size_t n = (size_t)(end - (p + 3));
@@ -1578,16 +1652,7 @@ static void md_inline(FILE *f, const char *s, unsigned mdflags) {
                 p++;
                 continue;
             }
-            const char *q = p + 2;
-            const char *end = NULL;
-            while (*q) {
-                if (q[0] == m && q[1] == m) {
-                    if (m != '_' || !isalnum((unsigned char)q[2])) {
-                        end = q; break;
-                    }
-                }
-                q++;
-            }
+            const char *end = md_can_open(s, p, 2) ? md_find_closer(p + 2, m, 2) : NULL;
             if (end && end > p + 2) {
                 if (!plain) fputs("<strong>", f);
                 size_t n = (size_t)(end - (p + 2));
@@ -1610,16 +1675,7 @@ static void md_inline(FILE *f, const char *s, unsigned mdflags) {
                 p++;
                 continue;
             }
-            const char *q = p + 1;
-            const char *end = NULL;
-            while (*q) {
-                if (*q == m) {
-                    if (m != '_' || !isalnum((unsigned char)q[1])) {
-                        end = q; break;
-                    }
-                }
-                q++;
-            }
+            const char *end = md_can_open(s, p, 1) ? md_find_closer(p + 1, m, 1) : NULL;
             if (end && end > p + 1) {
                 if (!plain) fputs("<em>", f);
                 size_t n = (size_t)(end - (p + 1));
@@ -1811,7 +1867,10 @@ static void fprint_esc_with_first_phrase(FILE *f, const char *s) {
     }
     if (end_phrase > p) {
         fprintf(f, "<span class=\"first-phrase\">");
+        int code = 0;
         for (const char *q = p; q < end_phrase; q++) {
+            if (!code && md_is_escape(q)) q++;
+            else if (*q == '`') code = code ? 0 : strchr(q + 1, '`') != NULL;
             unsigned char c = (unsigned char)*q;
             if (c < 0x20 && c != '\t' && c != '\n' && c != '\r') continue;
             fprint_esc_char(f, *q);
@@ -2614,7 +2673,7 @@ static void copy_epub_image(Book *bk, const char *imgd, const char *name, const 
     struct stat st;
     const char *chosen = NULL;
     if (!name || !*name) return;
-    if (name[0] == '/' || name[0] == '\\' || strstr(name, "..") || strchr(name, '\\') || strchr(name, ':')) return;
+    if (name[0] == '/' || name[0] == '\\' || has_dotdot_component(name) || strchr(name, '\\') || strchr(name, ':')) return;
     if (bk->vdir) {
         char rel[PATH_MAX];
         snprintf(rel, sizeof rel, "images/%s", name);
@@ -3049,7 +3108,7 @@ static int export_epub_book(Book *bk, const char *imgd, const char *outepub, int
 
     const char *cover_file = NULL;
     char exp_cover_buf[PATH_MAX];
-    if (bk->cover && bk->cover[0] && !strchr(bk->cover, '\\') && !strstr(bk->cover, "..") &&
+    if (bk->cover && bk->cover[0] && !strchr(bk->cover, '\\') && !has_dotdot_component(bk->cover) &&
         !strchr(bk->cover, ':') && bk->cover[0] != '/' && vault_contains(bk->vdir ? bk->vdir : ".", bk->cover) == 0) {
         const char *bn = strrchr(bk->cover, '/');
         bn = bn ? bn + 1 : bk->cover;
@@ -3096,9 +3155,13 @@ static int export_epub_book(Book *bk, const char *imgd, const char *outepub, int
     }
     fprintf(opf, "<dc:title>");
     fprint_esc(opf, bk->title ? bk->title : "Senza titolo");
-    fprintf(opf, "</dc:title>\n<dc:creator>");
-    fprint_esc(opf, bk->author ? bk->author : "");
-    fprintf(opf, "</dc:creator>\n<dc:language>");
+    fprintf(opf, "</dc:title>\n");
+    if (bk->author && bk->author[strspn(bk->author, " \t\r\n")]) {
+        fprintf(opf, "<dc:creator>");
+        fprint_esc(opf, bk->author);
+        fprintf(opf, "</dc:creator>\n");
+    }
+    fprintf(opf, "<dc:language>");
     fprint_esc(opf, lang);
     fprintf(opf, "</dc:language>\n");
     if (cover_file)
@@ -5133,11 +5196,75 @@ static int inline_image_in_span(const char *line, const char *image) {
             while (p < image && *p == mark) p++;
             size_t count = (size_t)(p - start);
             int shift = mark == '*' ? 0 : 2;
-            if (count & 1) emphasis ^= 1 << shift;
-            if ((count / 2) & 1) emphasis ^= 2 << shift;
+            int bits = ((count & 1) ? 1 << shift : 0) | (((count / 2) & 1) ? 2 << shift : 0);
+            int width = count > 3 ? 3 : (int)count;
+            int left = md_can_open(line, start, (int)count) && md_find_closer(image, mark, width);
+            int right = md_can_close(line, start, (int)count);
+            if (mark == '_') {
+                if (start > line && isalnum((unsigned char)start[-1])) left = 0;
+                if (isalnum((unsigned char)*p)) right = 0;
+            }
+            /* chiude ciò che è aperto, apre ciò che non lo è */
+            int closing = right ? emphasis & bits : 0;
+            emphasis &= ~closing;
+            if (left) emphasis |= bits & ~closing;
         } else p++;
     }
     return emphasis != 0;
+}
+
+/* ")" che chiude "(destinazione)": ammette parentesi bilanciate nel nome del
+ * file e parentesi qualsiasi dentro un titolo tra virgolette. */
+static const char *image_dest_close(const char *open) {
+    int depth = 0;
+    char quote = 0;
+    const char *from = open + 1;
+    while (*from == ' ' || *from == '\t') from++;
+    if (*from == '<') { /* <percorso con ) e spazi> */
+        const char *gt = md_find_char(from + 1, '>');
+        from = gt ? gt + 1 : open + 1;
+    } else from = open + 1;
+    for (const char *p = from; *p; p++) {
+        if (md_is_escape(p)) { p++; continue; }
+        if (quote) { if (*p == quote) quote = 0; continue; }
+        if ((*p == '"' || *p == '\'') && (p[-1] == ' ' || p[-1] == '\t') && strchr(p + 1, *p))
+            quote = *p;
+        else if (*p == '(') depth++;
+        else if (*p == ')') {
+            if (!depth) return p;
+            depth--;
+        }
+    }
+    return NULL;
+}
+
+/* Riduce (<a b.png> "Titolo") al solo percorso, senza escape. Il titolo può
+ * essere tra virgolette, apici o parentesi. */
+static void image_dest_clean(char *src) {
+    char *from = src;
+    while (*from == ' ' || *from == '\t') from++;
+    size_t n = strlen(from);
+    while (n && (from[n - 1] == ' ' || from[n - 1] == '\t')) from[--n] = 0;
+    const char *gt = *from == '<' ? md_find_char(from + 1, '>') : NULL;
+    if (gt) {
+        from++;
+        from[gt - from] = 0;
+    } else if (n >= 3 && (from[n - 1] == '"' || from[n - 1] == '\'' || from[n - 1] == ')')) {
+        char first = from[n - 1] == ')' ? '(' : from[n - 1];
+        for (size_t i = n - 2; i > 0; i--) {
+            if (from[i] == first && (from[i - 1] == ' ' || from[i - 1] == '\t')) {
+                while (i && (from[i - 1] == ' ' || from[i - 1] == '\t')) i--;
+                from[i] = 0;
+                break;
+            }
+        }
+    }
+    char *out = src;
+    for (const char *p = from; *p; p++) {
+        if (md_is_escape(p)) p++;
+        *out++ = *p;
+    }
+    *out = 0;
 }
 
 static int add_inline_image_segments(Chapter *c, const char *vdir, const char *line) {
@@ -5150,14 +5277,15 @@ static int add_inline_image_segments(Chapter *c, const char *vdir, const char *l
         if ((escapes & 1) || inline_image_in_span(line, im)) { search = im + 2; continue; }
         const char *cb = strchr(im + 2, ']');
         const char *op = cb && cb[1] == '(' ? cb + 1 : NULL;
-        const char *cl = op ? strchr(op + 1, ')') : NULL;
+        const char *cl = op ? image_dest_close(op) : NULL;
         const char *nested = strstr(im + 2, "![");
         if (!cb || !op || !cl || (nested && nested < cl)) { search = im + 2; continue; }
         size_t capn = (size_t)(cb - (im + 2));
         size_t srcn = (size_t)(cl - (op + 1));
         char *cap = dupn(im + 2, capn);
         char *src = dupn(op + 1, srcn);
-        int safe = cap && src && *src && src[0] != '/' && src[0] != '\\' && !strstr(src, "..") &&
+        if (src) image_dest_clean(src);
+        int safe = cap && src && *src && src[0] != '/' && src[0] != '\\' && !has_dotdot_component(src) &&
                    !strchr(src, '\\') && !strchr(src, ':') && vault_contains(vdir, src) == 0;
         char full[PATH_MAX];
         if (safe) {

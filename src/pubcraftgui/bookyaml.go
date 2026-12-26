@@ -90,6 +90,7 @@ func decodeBookYAML(data []byte) (*Book, error) {
 				if item.Kind != yaml.MappingNode {
 					return nil, fmt.Errorf("capitolo non valido")
 				}
+				// La decodifica in mappa rifiuta anche le chiavi duplicate.
 				var chapter map[string]string
 				if err := item.Decode(&chapter); err != nil {
 					return nil, err
@@ -105,7 +106,7 @@ func decodeBookYAML(data []byte) (*Book, error) {
 				if !isVaultChapterName(fileName) {
 					return nil, fmt.Errorf("capitolo con percorso non consentito: %q (deve essere un nome file nella cartella del libro)", fileName)
 				}
-				b.Chapters = append(b.Chapters, Chapter{File: fileName, Title: chapter["title"], ID: chapter["id"], Type: chapter["type"]})
+				b.Chapters = append(b.Chapters, Chapter{File: fileName, Title: chapter["title"], ID: chapter["id"], Type: chapter["type"], extra: chapterExtraFields(item)})
 			}
 			continue
 		}
@@ -263,6 +264,54 @@ func decodeBookYAML(data []byte) (*Book, error) {
 		return nil, fmt.Errorf("book.yaml privo di titolo o capitoli")
 	}
 	return b, nil
+}
+
+// chapterExtraFields conserva, nell'ordine del file, le chiavi che PubCraft non
+// usa. I valori sono scalari: la decodifica del capitolo rifiuta gli altri.
+// Le chiavi ereditate con "<<" vengono scritte per esteso.
+func chapterExtraFields(item *yaml.Node) string {
+	var out strings.Builder
+	seen := map[string]bool{"file": true, "id": true, "title": true, "type": true}
+	var walk func(*yaml.Node)
+	walk = func(node *yaml.Node) {
+		if node.Kind == yaml.AliasNode {
+			node = node.Alias
+		}
+		if node.Kind == yaml.SequenceNode {
+			for _, child := range node.Content {
+				walk(child)
+			}
+			return
+		}
+		// Prima le chiavi esplicite, che prevalgono su quelle ereditate.
+		var merged []*yaml.Node
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			key, value := node.Content[i], node.Content[i+1]
+			if key.ShortTag() == "!!merge" {
+				merged = append(merged, value)
+				continue
+			}
+			if seen[key.Value] {
+				continue
+			}
+			seen[key.Value] = true
+			if value.Kind == yaml.AliasNode {
+				value = value.Alias
+			}
+			raw := "null"
+			if value.Style&yaml.TaggedStyle != 0 {
+				raw = value.ShortTag() + " " + strconv.Quote(value.Value)
+			} else if value.ShortTag() != "!!null" {
+				raw = rawScalarText(*value)
+			}
+			fmt.Fprintf(&out, "  %s: %s\n", yamlScalar(key.Value), raw)
+		}
+		for _, value := range merged {
+			walk(value)
+		}
+	}
+	walk(item)
+	return out.String()
 }
 
 // isVaultChapterName verifica che il riferimento al capitolo sia un semplice

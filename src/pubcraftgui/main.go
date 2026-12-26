@@ -53,6 +53,8 @@ type Chapter struct {
 	// Missing indica che il file elencato in book.yaml non esiste (più) nella
 	// cartella: la voce resta in elenco finché l'autore non decide cosa fare.
 	Missing bool `json:"missing,omitempty"`
+	// extra: righe YAML delle chiavi che PubCraft non usa (es. pov), da riscrivere.
+	extra string
 }
 
 type Book struct {
@@ -777,6 +779,7 @@ func writeBookYAMLAtLocked(p string, b *Book) error {
 		if c.Type != "" {
 			fmt.Fprintf(&s, "  type: %s\n", yamlScalar(c.Type))
 		}
+		s.WriteString(c.extra)
 	}
 	return atomicWriteFile(p, []byte(s.String()), 0o644)
 }
