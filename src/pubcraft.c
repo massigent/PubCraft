@@ -3540,10 +3540,13 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
      * `counter-reset: page` sugli elementi e lo riapplicherebbe a ogni pagina
      * se fosse nella regola @page (verificato empiricamente, Chrome 159), il
      * contatore dedicato invece avanza di pagina in pagina. Le bianche di
-     * `chapterstart: right` usano `blankpage` e non incrementano `bodypage`. */
+     * `chapterstart: right` dentro il corpo usano `bodyblank`: contano senza
+     * mostrare il numero, cosi' le dispari restano a destra. Quella prima del
+     * primo capitolo di corpo usa `blankpage` (il corpo riparte da 1). */
     if (bk->frontmatter_roman) {
         fprintf(f, "@page frontmatter { @bottom-center { content: counter(page, lower-roman); } }\n"
-                   "@page titlenone { @bottom-center { content: none; } @top-center { content: none; } }\n");
+                   "@page titlenone { @bottom-center { content: none; } @top-center { content: none; } }\n"
+                   "@page bodyblank { counter-increment: bodypage 1; @bottom-center { content: none; } @top-center { content: none; } }\n");
         /* La regola serve anche con le testatine: i capitoli pieni di corpo
          * usano la propria @page ch<N> (stesso contatore), ma un capitolo
          * di dedica/epigrafe/copyright dopo l'inizio del corpo prende
@@ -3666,34 +3669,20 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
         }
     }
     /* Numeri stampati con `frontmatternumbers: roman`: la mappa resta fisica,
-     * il numero di corpo e' il conteggio delle pagine di corpo (contatore CSS
-     * `bodypage`) fino a quella voce. Le bianche inserite dopo l'inizio del
-     * corpo non incrementano quel contatore, quindi vanno sottratte:
-     * cum_mid_blank[i] conta le bianche dei capitoli di corpo dopo il primo.
-     * Le voci di frontmatter invece prendono il romano della pagina fisica.
-     * Con `chapterstart: right` la logica delle bianche resta sulla parita'
-     * fisica: il primo capitolo di corpo cade su pagina fisica dispari
-     * (con una bianca prima se il frontmatter ha un numero dispari di pagine),
-     * e da li' parita' fisica e parita' del numero stampato coincidono. */
-    int *cum_mid_blank = calloc(bk->nch ? bk->nch : 1, sizeof *cum_mid_blank);
+     * il numero di corpo conta le pagine (bianche comprese) dal primo capitolo
+     * di corpo. Le voci di frontmatter prendono il romano della pagina fisica.
+     * Con `chapterstart: right` il primo capitolo di corpo cade su pagina
+     * fisica dispari, quindi parita' fisica e del numero stampato coincidono. */
+    size_t body_pos = norder;
     int body_final_physical = 0;
-    {
-        int body_pos = -1;
-        for (size_t pos = 0; pos < norder; pos++)
-            if ((int)print_order[pos] == body_start_idx) body_pos = (int)pos;
-        int cum = 0;
-        for (size_t pos = 0; pos < norder; pos++) {
-            size_t i = print_order[pos];
-            if (need_blank[i] && body_pos >= 0 && (int)pos > body_pos) cum++;
-            cum_mid_blank[i] = cum;
-        }
-        if (have_map && body_start_idx >= 0) {
-            char key[64];
-            int pg0 = 0;
-            snprintf(key, sizeof key, "ch%d", body_start_idx + 1);
-            if (pgmap_get(pm, npm, key, &pg0) && pg0 > 0)
-                body_final_physical = pg0 + blank_offset[body_start_idx];
-        }
+    for (size_t pos = 0; pos < norder; pos++)
+        if ((int)print_order[pos] == body_start_idx) body_pos = pos;
+    if (have_map && body_start_idx >= 0) {
+        char key[64];
+        int pg0 = 0;
+        snprintf(key, sizeof key, "ch%d", body_start_idx + 1);
+        if (pgmap_get(pm, npm, key, &pg0) && pg0 > 0)
+            body_final_physical = pg0 + blank_offset[body_start_idx];
     }
     if (!has_copyright) {
         fprintf(stderr, "avviso: la pagina di copyright e' un segnaposto da completare prima della stampa (nessun capitolo copyright/colophon)\n");
@@ -3724,7 +3713,7 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
                 int fin = pg + blank_offset[tocv[k].ch];
                 if (bk->frontmatter_roman && body_start_idx >= 0 && tocv[k].ch >= body_start_idx) {
                     int base = body_final_physical > 0 ? body_final_physical - 1 : 0;
-                    fprintf(f, "%d", fin - base - cum_mid_blank[tocv[k].ch]);
+                    fprintf(f, "%d", fin - base);
                 } else if (bk->frontmatter_roman) {
                     fprint_roman(f, fin);
                 } else {
@@ -3762,7 +3751,9 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
     } /* fine blocco indice: emesso dopo il frontmatter iniziale */
     if (pos < bk->nch) {
         size_t i = print_order[pos];
-        if (need_blank[i]) fprintf(f, "<div class=\"blank-page\"></div>\n");
+        if (need_blank[i])
+            fprintf(f, "<div class=\"blank-page\"%s></div>\n",
+                    bk->frontmatter_roman && pos > body_pos ? " style=\"page: bodyblank\"" : "");
         int is_ded = bk->chs[i].type && !strcmp(bk->chs[i].type, "dedication");
         int is_epi = bk->chs[i].type && !strcmp(bk->chs[i].type, "epigraph");
         int is_auth = bk->chs[i].type && !strcmp(bk->chs[i].type, "about-author");
@@ -3919,7 +3910,7 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
         fprintf(f, "</div>\n");
     } /* if (pos < bk->nch): corpo del capitolo i */
     } /* for pos: indice inserito in posizione lead_front */
-    free(print_order); free(blank_offset); free(need_blank); free(cum_mid_blank);
+    free(print_order); free(blank_offset); free(need_blank);
     fprintf(f, "</body>\n</html>\n");
     fclose(f);
     printf("HTML di stampa in %s/print.html (trim %.3fx%.3f in%s, %zu cap., gutter %.3f in per ~%d pag.)\n",

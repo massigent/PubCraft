@@ -138,7 +138,6 @@ func squash(s string) string { return strings.ReplaceAll(s, " ", "") }
 // (le bianche sono saltate e non interrompono ne' l'una ne' l'altra serie).
 func assertRound3Folios(t *testing.T, texts []string, bodyPage int) {
 	t.Helper()
-	body := 0
 	for i, tx := range texts {
 		pg := i + 1
 		if pg == 1 || strings.TrimSpace(tx) == "" {
@@ -149,7 +148,8 @@ func assertRound3Folios(t *testing.T, texts []string, bodyPage int) {
 				t.Errorf("pagina %d (frontmatter): atteso folio %s, ottenuto %q", pg, romanForTest(pg), got)
 			}
 		} else {
-			body++
+			// anche le bianche del corpo contano: dispari sempre a destra
+			body := pg - bodyPage + 1
 			if got := folioOfPage(tx); got != fmt.Sprint(body) {
 				t.Errorf("pagina %d (corpo): atteso folio %d, ottenuto %q", pg, body, got)
 			}
@@ -482,14 +482,34 @@ func TestRenderPrintCoreFrontMatterRomanChapterStartRightE2E(t *testing.T) {
 	if os.Getenv("PUBCRAFT_E2E_PDF") != "1" {
 		t.Skip("e2e disattivato (impostare PUBCRAFT_E2E_PDF=1)")
 	}
-	vDir, b := round3Book(t, "frontmatternumbers: roman\nchapterstart: right\n", []struct {
+	for _, heads := range []string{"false", "true"} {
+		t.Run("runningheads="+heads, func(t *testing.T) {
+			testRomanChapterStartRight(t, "runningheads: "+heads+"\n")
+		})
+	}
+}
+
+func testRomanChapterStartRight(t *testing.T, extraYAML string) {
+	t.Helper()
+	vDir, b := round3Book(t, "frontmatternumbers: roman\nchapterstart: right\n"+extraYAML, []struct {
 		file, title, typ string
 	}{
 		{"pref.md", "Prefazione", "preface"},
 		{"cap1.md", "Capitolo Alfa", ""},
 		{"cap2.md", "Capitolo Bravo", ""},
+		{"cap3.md", "Capitolo Charlie", ""},
+		{"cap4.md", "Capitolo Delta", ""},
 	}, 90)
 	html, _, texts := round3Render(t, vDir, b)
+	// l'estrattore mette la testatina prima del folio: la tolgo
+	for i := range texts {
+		for _, h := range []string{"Autore Prova", "Prefazione", "Capitolo Alfa", "Capitolo Bravo", "Capitolo Charlie", "Capitolo Delta"} {
+			if rest, ok := strings.CutPrefix(texts[i], squash(h)); ok && extraYAML == "runningheads: true\n" {
+				texts[i] = rest
+				break
+			}
+		}
+	}
 	for i, tx := range texts {
 		t.Logf("pag %d (folio %q): %.80q", i+1, folioOfPage(tx), tx)
 	}
@@ -517,6 +537,10 @@ func TestRenderPrintCoreFrontMatterRomanChapterStartRightE2E(t *testing.T) {
 			marker = "Marker3InizioUnivoco"
 		case "ch3-s1":
 			marker = "MarkerSezione3"
+		case "ch4":
+			marker = "Marker4InizioUnivoco"
+		case "ch4-s1":
+			marker = "MarkerSezione4"
 		default:
 			continue
 		}
@@ -538,5 +562,15 @@ func TestRenderPrintCoreFrontMatterRomanChapterStartRightE2E(t *testing.T) {
 	}
 	if !blankBefore {
 		t.Error("attesa una pagina bianca prima del primo capitolo con chapterstart: right")
+	}
+	// senza una bianca dentro il corpo il test non proverebbe nulla
+	blankInside := false
+	for i := cap1Page; i < len(texts)-1; i++ {
+		if strings.TrimSpace(texts[i]) == "" {
+			blankInside = true
+		}
+	}
+	if !blankInside {
+		t.Error("attesa una pagina bianca dentro il corpo")
 	}
 }
