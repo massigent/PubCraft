@@ -1,6 +1,6 @@
 ; PubCraft Windows Installer Script (NSIS)
 !include "MUI2.nsh"
-!define PUBCRAFT_VERSION "1.0.0-beta.1"
+!define PUBCRAFT_VERSION "1.0.0-beta.2"
 
 Name "PubCraft"
 OutFile "..\build\PubCraft-Setup-${PUBCRAFT_VERSION}.exe"

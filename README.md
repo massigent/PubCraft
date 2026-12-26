@@ -9,21 +9,21 @@ PubCraft is a free, open-source writing and publishing tool with a local browser
 [![CI](https://github.com/massigent/PubCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/massigent/PubCraft/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Latest release: 1.0.0-beta.1 — first beta. Beta software, not a final release.**
+**Latest release: 1.0.0-beta.2 — second beta. Beta software, not a final release.**
 
-### Downloads (1.0.0-beta.1)
+### Downloads (1.0.0-beta.2)
 
 | Platform | Downloads |
 | --- | --- |
-| **macOS Universal (Intel + Apple Silicon)** | **[PubCraft.app ZIP](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1-macos-universal.app.zip)** · [DMG app](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1.dmg) · [PKG installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1.pkg) · [Portable tools](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1-macos.tar.gz) |
-| Windows x64 | [Installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-Setup-1.0.0-beta.1.exe) · [Portable ZIP](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1-windows-x64.zip) |
-| Linux x64 | [AppImage](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1-x86_64.AppImage) · [Debian/Ubuntu](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1-linux-amd64.deb) · [Fedora (.rpm)](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1-fedora-x86_64.rpm) · [Portable archive](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/PubCraft-1.0.0-beta.1-linux-x64.tar.gz) |
+| **macOS Universal (Intel + Apple Silicon)** | **[PubCraft.app ZIP](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2-macos-universal.app.zip)** · [DMG app](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2.dmg) · [PKG installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2.pkg) · [Portable tools](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2-macos.tar.gz) |
+| Windows x64 | [Installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-Setup-1.0.0-beta.2.exe) · [Portable ZIP](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2-windows-x64.zip) |
+| Linux x64 | [AppImage](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2-x86_64.AppImage) · [Debian/Ubuntu](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2-linux-amd64.deb) · [Fedora (.rpm)](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2-fedora-x86_64.rpm) · [Portable archive](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2-linux-x64.tar.gz) |
 
-[Release notes and all files](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.1) · [SHA-256 checksums](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.1/checksums-sha256.txt) · [Italiano](README.it.md) · [Report a problem](https://github.com/massigent/PubCraft/issues/new?template=bug_report.md)
+[Release notes and all files](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.2) · [SHA-256 checksums](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/checksums-sha256.txt) · [Italiano](README.it.md) · [Report a problem](https://github.com/massigent/PubCraft/issues/new?template=bug_report.md)
 
-Previous release (fallback): [alpha.8 downloads and notes](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-alpha.8).
+Previous release (fallback): [beta.1 downloads and notes](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.1).
 
-**Linux installation:** use the AppImage, the Debian/Ubuntu package or the portable archive. **Fedora (.rpm):** `sudo dnf install ./PubCraft-1.0.0-beta.1-fedora-x86_64.rpm`.
+**Linux installation:** use the AppImage, the Debian/Ubuntu package or the portable archive. **Fedora (.rpm):** `sudo dnf install ./PubCraft-1.0.0-beta.2-fedora-x86_64.rpm`.
 
 **Mac installation:** extract the app ZIP and drag `PubCraft.app` into Applications, or use the DMG as usual. **macOS 13 Ventura or newer; no Rosetta required.** The launcher, CLI, GUI and PDF helper all include both CPU architectures. Quit the old app before replacing it.
 
@@ -43,6 +43,8 @@ The app is ad-hoc signed, not Developer ID signed/notarized; PKG and Windows ins
 
 ## What's new?
 
+**Beta.2:** protects your text and files: a title no longer changes the chapter type by accident, mid-line images are exported, a failed EPUB export keeps the previous file, your own `book.yaml` chapter keys survive, and page numbers with `frontmatternumbers: roman` + `chapterstart: right` are correct. **Before updating an existing book, read the [beta.2 notes](RELEASE_NOTES_1.0.0-beta.2.md).**
+
 **Beta.1 (first beta):** the first beta on the way to 1.0.0 — more stable than the alpha prototype, not the final release. It fixes the built-in file/folder picker (`~` and Home button, localized XDG Desktop/Documents/Downloads folders, filter reset on navigation, the Up button goes to the real parent, navigable symlink directories, Enter in the filter) and adds an official **Fedora x86_64 RPM** package (`sudo dnf install ./PubCraft-1.0.0-beta.1-fedora-x86_64.rpm`).
 
 **Alpha.8 (print layout update):** a full review of printing, table of contents and page numbering. The CLI print path no longer leaves hidden page-map markers or wrong TOC numbers; fixed book strings (TOC title, rights page) follow the book language. New print options: running heads with the chapter title (`runningheads`), roman front-matter folios (`frontmatternumbers`), chapters always starting on a right-hand page (`chapterstart: right`), front matter printed before the TOC, and italic/bold Markdown in chapter titles. The GUI gains a chapter version-conflict dialog, safer Markdown image import and notes, a KDP 828-page warning, and much lighter live synchronization (SSE watcher, statistics cache, viewport-only PDF rendering in Watch).
@@ -57,7 +59,7 @@ The app is ad-hoc signed, not Developer ID signed/notarized; PKG and Windows ins
 
 **Included from alpha.3:** Universal 2 Mac app and portable tools (Intel + Apple Silicon native, no Rosetta required, macOS 13+ minimum).
 
-See the [beta.1 notes](RELEASE_NOTES_1.0.0-beta.1.md), [alpha.8 notes](RELEASE_NOTES_1.0.0-alpha.8.md), [alpha.7 notes](RELEASE_NOTES_1.0.0-alpha.7.md), [alpha.6 notes](RELEASE_NOTES_1.0.0-alpha.6.md), [alpha.5 notes](RELEASE_NOTES_1.0.0-alpha.5.md), [alpha.4 notes](RELEASE_NOTES_1.0.0-alpha.4.md), [alpha.3 notes](RELEASE_NOTES_1.0.0-alpha.3.md), [full alpha.2 changes](RELEASE_NOTES_1.0.0-alpha.2.md), [changelog](CHANGELOG.md), [alpha.8 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.8.md), the [alpha.7 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.7.md), the [alpha.6 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.6.md) and the [alpha.5 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.5.md).
+See the [beta.2 notes](RELEASE_NOTES_1.0.0-beta.2.md), [beta.1 notes](RELEASE_NOTES_1.0.0-beta.1.md), [alpha.8 notes](RELEASE_NOTES_1.0.0-alpha.8.md), [alpha.7 notes](RELEASE_NOTES_1.0.0-alpha.7.md), [alpha.6 notes](RELEASE_NOTES_1.0.0-alpha.6.md), [alpha.5 notes](RELEASE_NOTES_1.0.0-alpha.5.md), [alpha.4 notes](RELEASE_NOTES_1.0.0-alpha.4.md), [alpha.3 notes](RELEASE_NOTES_1.0.0-alpha.3.md), [full alpha.2 changes](RELEASE_NOTES_1.0.0-alpha.2.md), [changelog](CHANGELOG.md), [alpha.8 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.8.md), the [alpha.7 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.7.md), the [alpha.6 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.6.md) and the [alpha.5 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.5.md).
 
 ## Why PubCraft?
 

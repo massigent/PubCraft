@@ -2,6 +2,27 @@
 
 PubCraft is pre-release software. Entries describe changes relative to the previous public tag, not a promise of distributor certification or perfect conversion of every manuscript.
 
+## [1.0.0-beta.2]
+
+### Fixed — your text and files
+
+- **Chapter titles no longer change the chapter type by accident.** A title such as “Una vita dedicata al mare” was taken for a dedication and disappeared from the printed book. The type is now inferred only from a whole title or file name, and `book.yaml` always records it.
+- **Images in the middle of a line are exported**, and text on the same line as an image is no longer lost.
+- **A failed EPUB export keeps the previous EPUB.** The new file replaces the old one only on success.
+- **Your own chapter keys** in `book.yaml` (for example `pov:`) survive saving.
+- A damaged `.vellum` file no longer crashes PubCraft.
+
+### Changed — Markdown
+
+- Backslash escapes work (`\*` prints an asterisk); asterisks surrounded by spaces (`2 * 3 * 4`) stay literal instead of becoming italics.
+- Image paths may contain parentheses or `..` inside a file name, and may be followed by a title.
+
+### Fixed — print, EPUB and tools
+
+- With `frontmatternumbers: roman` and `chapterstart: right`, blank pages inside the body now count (without printing a number), so right-hand pages keep odd numbers.
+- No empty author element in the EPUB when the author is blank.
+- MCP: corrected the export tool schema; no more replies to notifications.
+
 ## [1.0.0-beta.1]
 
 ### Fixed — file and folder picker
