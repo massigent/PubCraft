@@ -536,27 +536,7 @@ func parseBookYAML(path string) (*Book, error) {
 			b.Chapters[i].Title = strings.TrimSuffix(b.Chapters[i].File, ext)
 		}
 		if b.Chapters[i].Type == "" {
-			low := strings.ToLower(b.Chapters[i].File + " " + b.Chapters[i].Title)
-			switch {
-			case strings.Contains(low, "copyright") || strings.Contains(low, "colophon"):
-				b.Chapters[i].Type = "copyright"
-			case strings.Contains(low, "dedica") || strings.Contains(low, "dedication"):
-				b.Chapters[i].Type = "dedication"
-			case strings.Contains(low, "epigra") || strings.Contains(low, "epigraph"):
-				b.Chapters[i].Type = "epigraph"
-			case strings.Contains(low, "prolog") || strings.Contains(low, "prologue"):
-				b.Chapters[i].Type = "prologue"
-			case strings.Contains(low, "epilog") || strings.Contains(low, "epilogue"):
-				b.Chapters[i].Type = "epilogue"
-			case strings.Contains(low, "autore") || strings.Contains(low, "about"):
-				b.Chapters[i].Type = "about-author"
-			case strings.Contains(low, "ringrazia") || strings.Contains(low, "acknowledg"):
-				b.Chapters[i].Type = "acknowledgments"
-			case strings.Contains(low, "prefazio") || strings.Contains(low, "preface") || strings.Contains(low, "foreword"):
-				b.Chapters[i].Type = "preface"
-			default:
-				b.Chapters[i].Type = "chapter"
-			}
+			b.Chapters[i].Type = inferChapterType(b.Chapters[i].File, b.Chapters[i].Title)
 		}
 	}
 	// Tipi espliciti non riconosciuti: avvisa senza toccare i contenuti.
@@ -768,7 +748,7 @@ func writeBookYAMLAtLocked(p string, b *Book) error {
 			fmt.Fprintf(&s, "  id: %s\n", yamlScalar(c.ID))
 		}
 		fmt.Fprintf(&s, "  title: %s\n", yamlScalar(c.Title))
-		if c.Type != "" && c.Type != "chapter" {
+		if c.Type != "" {
 			fmt.Fprintf(&s, "  type: %s\n", yamlScalar(c.Type))
 		}
 	}

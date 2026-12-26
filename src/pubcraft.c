@@ -618,7 +618,7 @@ static int bp_len(BP *bp, size_t *pos, uint64_t *out) {
         if (*pos >= bp->n || (bp->b[*pos] >> 4) != 0x1) return -1;
         int nb = 1 << (bp->b[*pos] & 0xF);
         (*pos)++;
-        if (nb > 8 || *pos + (size_t)nb > bp->n) return -1;
+        if (nb > 8 || *pos > bp->n || (size_t)nb > bp->n - *pos) return -1;
         L = rd_be(bp->b + *pos, nb);
         *pos += (size_t)nb;
     }
@@ -627,7 +627,7 @@ static int bp_len(BP *bp, size_t *pos, uint64_t *out) {
 }
 static uint64_t bp_ref(BP *bp, size_t *pos) {
     uint64_t v = 0;
-    if (*pos + (size_t)bp->refSize > bp->n) return UINT64_MAX;
+    if (*pos > bp->n || (size_t)bp->refSize > bp->n - *pos) return UINT64_MAX;
     v = rd_be(bp->b + *pos, bp->refSize);
     *pos += (size_t)bp->refSize;
     return v;
@@ -651,7 +651,7 @@ static int bp_parse(BP *bp, const unsigned char *b, size_t n) {
     uint64_t num = rd_be(t + 8, 8);
     uint64_t offTab = rd_be(t + 24, 8);
     if (num == 0 || num > 2000000) return -1;
-    if (offTab + num * (uint64_t)offSize > n) return -1;
+    if (offTab > n || num > (n - (size_t)offTab) / (size_t)offSize) return -1;
     bp->b = b; bp->n = n; bp->num = num;
     uint64_t *offs = malloc(num * sizeof *offs);
     if (!offs) return -1;
@@ -678,7 +678,7 @@ static int bp_parse(BP *bp, const unsigned char *b, size_t n) {
             break;
         case 0x1: {
             int nb = 1 << info;
-            if (nb > 8 || pos + (size_t)nb > n) { nd->type = N_NULL; break; }
+            if (nb > 8 || pos > n || (size_t)nb > n - pos) { nd->type = N_NULL; break; }
             nd->type = N_INT;
             nd->ival = rd_be(b + pos, nb);
             break;
@@ -689,14 +689,14 @@ static int bp_parse(BP *bp, const unsigned char *b, size_t n) {
         case 0x4: {
             uint64_t L = 0;
             size_t p2 = pos - 1;
-            if (bp_len(bp, &p2, &L) != 0 || p2 + L > n) { nd->type = N_NULL; break; }
+            if (bp_len(bp, &p2, &L) != 0 || p2 > n || L > n - p2) { nd->type = N_NULL; break; }
             nd->type = N_DATA;
             break;
         }
         case 0x5: {
             uint64_t L = 0;
             size_t p2 = pos - 1;
-            if (bp_len(bp, &p2, &L) != 0 || p2 + (size_t)L > n || L > 10000000) {
+            if (bp_len(bp, &p2, &L) != 0 || p2 > n || L > n - p2 || L > 10000000) {
                 nd->type = N_NULL; break;
             }
             nd->type = N_STR;
@@ -717,7 +717,7 @@ static int bp_parse(BP *bp, const unsigned char *b, size_t n) {
         }
         case 0x8: {
             int nb = info + 1;
-            if (pos + (size_t)nb > n) { nd->type = N_NULL; break; }
+            if (pos > n || (size_t)nb > n - pos) { nd->type = N_NULL; break; }
             nd->type = N_UID;
             nd->ival = rd_be(b + pos, nb);
             break;
@@ -3139,10 +3139,12 @@ static int export_epub_book(Book *bk, const char *imgd, const char *outepub, int
     free(tocv);
     tocv = NULL;
 
+    char tmp_outepub[PATH_MAX];
+    snprintf(tmp_outepub, sizeof tmp_outepub, "%s.tmp-%ld", abs_outepub, (long)getpid());
 #ifdef _WIN32
-    int rc = write_stored_epub(buildt, abs_outepub);
+    int rc = write_stored_epub(buildt, tmp_outepub);
 #else
-    char *qb = sh_quote(buildt), *qo = sh_quote(abs_outepub);
+    char *qb = sh_quote(buildt), *qo = sh_quote(tmp_outepub);
     char cmd[PATH_MAX * 3];
     snprintf(cmd, sizeof cmd,
              "cd %s && rm -f %s && zip -X0 -q %s mimetype >/dev/null && "
@@ -3150,6 +3152,14 @@ static int export_epub_book(Book *bk, const char *imgd, const char *outepub, int
     free(qb); free(qo);
     int rc = run_cmd_status(cmd);
 #endif
+    if (rc == 0) {
+#ifdef _WIN32
+        if (!MoveFileExA(tmp_outepub, abs_outepub, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) rc = 1;
+#else
+        if (rename(tmp_outepub, abs_outepub) != 0) rc = 1;
+#endif
+    }
+    if (rc != 0) remove(tmp_outepub);
     struct stat st;
     if (rc == 0 && stat(abs_outepub, &st) == 0 && st.st_size > 0) {
         printf("EPUB scritto in %s (%zu capitoli)\n", abs_outepub, bk->nch);
@@ -4968,6 +4978,119 @@ static const char *find_frontmatter_close(const char *md) {
     }
     return NULL;
 }
+static void normalize_chapter_name(const char *src, char *out, size_t cap) {
+    size_t n = 0;
+    int pending_space = 0;
+    for (const unsigned char *p = (const unsigned char *)src; *p && n + 1 < cap; p++) {
+        if (isalnum(*p)) {
+            if (pending_space && n && n + 1 < cap) out[n++] = ' ';
+            out[n++] = (char)tolower(*p);
+            pending_space = 0;
+        } else if (n) pending_space = 1;
+    }
+    out[n] = 0;
+}
+
+static void chapter_file_name(const char *file, char *out, size_t cap) {
+    const char *base = file;
+    for (const char *p = file; *p; p++) if (*p == '/' || *p == '\\') base = p + 1;
+    const char *end = strrchr(base, '.');
+    if (!end) end = base + strlen(base);
+    size_t n = (size_t)(end - base);
+    char tmp[PATH_MAX];
+    if (n >= sizeof tmp) n = sizeof tmp - 1;
+    memcpy(tmp, base, n); tmp[n] = 0;
+    size_t i = 0;
+    while (isdigit((unsigned char)tmp[i])) i++;
+    if (i && (tmp[i] == '-' || tmp[i] == '_' || tmp[i] == ' ')) {
+        while (tmp[i] == '-' || tmp[i] == '_' || tmp[i] == ' ') i++;
+        memmove(tmp, tmp + i, strlen(tmp + i) + 1);
+    }
+    normalize_chapter_name(tmp, out, cap);
+}
+
+typedef struct { const char *type; const char *name; } ChapterTypeName;
+static const ChapterTypeName chapter_type_names[] = {
+    {"copyright", "copyright"}, {"copyright", "colophon"},
+    {"copyright", "pagina copyright"}, {"copyright", "copyright page"},
+    {"dedication", "dedica"}, {"dedication", "dedication"},
+    {"epigraph", "epigrafe"}, {"epigraph", "epigraph"}, {"epigraph", "esergo"},
+    {"prologue", "prologo"}, {"prologue", "prologue"},
+    {"epilogue", "epilogo"}, {"epilogue", "epilogue"},
+    {"about-author", "autore"}, {"about-author", "l autore"},
+    {"about-author", "sull autore"}, {"about-author", "nota sull autore"},
+    {"about-author", "about"}, {"about-author", "about author"}, {"about-author", "about the author"},
+    {"acknowledgments", "ringraziamenti"}, {"acknowledgments", "ringraziamento"},
+    {"acknowledgments", "acknowledgments"}, {"acknowledgments", "acknowledgements"},
+    {"preface", "prefazione"}, {"preface", "preface"}, {"preface", "foreword"},
+};
+
+static const char *infer_chapter_type(const char *file, const char *title) {
+    char file_name[PATH_MAX], title_name[PATH_MAX];
+    chapter_file_name(file, file_name, sizeof file_name);
+    normalize_chapter_name(title, title_name, sizeof title_name);
+    for (size_t i = 0; i < sizeof chapter_type_names / sizeof chapter_type_names[0]; i++)
+        if (!strcmp(file_name, chapter_type_names[i].name) || !strcmp(title_name, chapter_type_names[i].name))
+            return chapter_type_names[i].type;
+    return "chapter";
+}
+
+/* MinGW non ha strndup. */
+static char *dupn(const char *s, size_t n) {
+    char *d = malloc(n + 1);
+    if (d) { memcpy(d, s, n); d[n] = 0; }
+    return d;
+}
+
+static void add_inline_text_segment(Chapter *c, const char *start, size_t len) {
+    while (len && (start[len - 1] == ' ' || start[len - 1] == '\t')) len--;
+    while (len && (*start == ' ' || *start == '\t')) { start++; len--; }
+    if (!len) return;
+    char *text = dupn(start, len);
+    if (text) { chap_add_seg(c, SEG_TEXT, text, NULL, NULL); free(text); }
+}
+
+static int add_inline_image_segments(Chapter *c, const char *vdir, const char *line) {
+    const char *cursor = line, *search = line;
+    int found = 0;
+    while ((search = strstr(search, "![")) != NULL) {
+        const char *im = search;
+        const char *cb = strchr(im + 2, ']');
+        const char *op = cb ? strchr(cb + 1, '(') : NULL;
+        const char *cl = op ? strchr(op + 1, ')') : NULL;
+        const char *nested = strstr(im + 2, "![");
+        if (!cb || !op || !cl || (nested && nested < cl)) { search = im + 2; continue; }
+        size_t capn = (size_t)(cb - (im + 2));
+        size_t srcn = (size_t)(cl - (op + 1));
+        char *cap = dupn(im + 2, capn);
+        char *src = dupn(op + 1, srcn);
+        int safe = cap && src && *src && src[0] != '/' && src[0] != '\\' && !strstr(src, "..") &&
+                   !strchr(src, '\\') && !strchr(src, ':') && vault_contains(vdir, src) == 0;
+        char full[PATH_MAX];
+        if (safe) {
+            snprintf(full, sizeof full, "%s/%s", vdir, src);
+            safe = access(full, R_OK) == 0;
+        }
+        if (!safe) {
+            free(cap); free(src);
+            search = im + 2; /* lascia il riferimento invalido come testo e continua */
+            continue;
+        }
+        add_inline_text_segment(c, cursor, (size_t)(im - cursor));
+        const char *rel = src;
+        if (!strncmp(rel, "images/", 7)) rel += 7;
+        else if (!strncmp(rel, "./", 2)) rel += 2;
+        chap_add_seg(c, SEG_IMAGE, rel, NULL, *cap ? cap : NULL);
+        free(cap); free(src);
+        found = 1;
+        cursor = cl + 1;
+        search = cursor;
+    }
+    if (!found) return 0;
+    add_inline_text_segment(c, cursor, strlen(cursor));
+    return 1;
+}
+
 static int load_vault(const char *vdir, Book *bk) {
     memset(bk, 0, sizeof *bk);
     bk->vdir = dupstr(vdir);
@@ -5275,26 +5398,8 @@ static int load_vault(const char *vdir, Book *bk) {
         const char *ctitle = ents[i].title && ents[i].title[0] ? ents[i].title
                              : (fmtitle ? fmtitle : "Senza titolo");
         const char *ctype = ents[i].type && ents[i].type[0] ? ents[i].type : (fmtype ? fmtype : NULL);
-        if (!ctype || !*ctype) {
-            char low_f[256], low_t[256];
-            snprintf(low_f, sizeof low_f, "%s", ents[i].file ? ents[i].file : "");
-            for (char *p = low_f; *p; p++) *p = tolower((unsigned char)*p);
-            snprintf(low_t, sizeof low_t, "%s", ctitle ? ctitle : "");
-            for (char *p = low_t; *p; p++) *p = tolower((unsigned char)*p);
-
-            if (strstr(low_f, "dedica") || strstr(low_f, "dedication") || strstr(low_t, "dedica") || strstr(low_t, "dedication"))
-                ctype = "dedication";
-            else if (strstr(low_f, "epigra") || strstr(low_f, "epigraph") || strstr(low_t, "epigra") || strstr(low_t, "epigraph"))
-                ctype = "epigraph";
-            else if (strstr(low_f, "autore") || strstr(low_f, "about") || strstr(low_t, "autore") || strstr(low_t, "about"))
-                ctype = "about-author";
-            else if (strstr(low_f, "ringrazia") || strstr(low_f, "acknowledg") || strstr(low_t, "ringrazia"))
-                ctype = "acknowledgments";
-            else if (strstr(low_f, "prefazio") || strstr(low_f, "preface") || strstr(low_f, "foreword") || strstr(low_t, "prefazio"))
-                ctype = "preface";
-            else
-                ctype = "chapter";
-        }
+        if (!ctype || !*ctype)
+            ctype = infer_chapter_type(ents[i].file ? ents[i].file : "", ctitle ? ctitle : "");
         Chapter *c = book_new_chapter(bk, cid ? cid : "", ctitle);
         c->file = dupstr(ents[i].file);
         c->type = dupstr(ctype);
@@ -5478,33 +5583,17 @@ static int load_vault(const char *vdir, Book *bk) {
                         chap_add_seg_full(c, SEG_OL_ITEM, dp + 2, NULL, NULL, (int)start_num, level);
                     } else goto text_para;
                 } else if (!strncmp(t, "![", 2)) {
-                    FLUSH_PARA();
-                    list_indent_reset(&list_indent);
-                    char *cb = strchr(t, ']');
-                    char *op = cb ? strchr(cb, '(') : NULL;
-                    char *cl = op ? strchr(op, ')') : NULL;
-                    if (cb && op && cl && op > cb) {
-                        *cb = 0; *cl = 0;
-                        const char *cap = t + 2;
-                        const char *src = op + 1;
-                        /* niente fughe dal vault né URL/percorsi assoluti */
-                        if (src[0] == '/' || src[0] == '\\' || strstr(src, "..") ||
-                            strchr(src, '\\') || strchr(src, ':')) {
-                            fprintf(stderr, "avviso: riferimento immagine non consentito: %s\n", src);
-                        } else {
-                            const char *rel = src;
-                            if (!strncmp(rel, "images/", 7)) rel += 7;
-                            else if (!strncmp(rel, "./", 2)) rel += 2;
-                            char full[PATH_MAX];
-                            snprintf(full, sizeof full, "%s/%s", vdir, src);
-                            if (access(full, R_OK) != 0 || vault_contains(vdir, src) != 0)
-                                fprintf(stderr, "avviso: immagine %s non trovata\n", full);
-                            else
-                                chap_add_seg(c, SEG_IMAGE, rel, NULL, cap[0] ? cap : NULL);
-                        }
-                    }
+                    goto text_para;
                 } else {
                 text_para: ;
+                    if (strstr(t, "![")) {
+                        FLUSH_PARA();
+                        if (add_inline_image_segments(c, vdir, t)) {
+                            if (!has_next) break;
+                            lp = e + 1;
+                            continue;
+                        }
+                    }
                     size_t L = strlen(t);
                     int merged = 0;
                     if (!plen && !was_blank && c->nseg > 0) {

@@ -9,7 +9,26 @@ import (
 
 // Il vocabolario di booktypes.go deve restare allineato a src/pubcraft.c
 // (type_is_known / type_is_copyright): questa tabella è il contratto condiviso.
-func TestBookTypeVocabulary(t *testing.T) {
+func TestChapterTypeInferenceSharedCases(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "tests", "fixtures", "chapter_type_inference.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, line := range strings.Split(string(data), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Split(line, "\t")
+		if len(fields) != 3 {
+			t.Fatalf("fixture line %d has %d fields", n+1, len(fields))
+		}
+		if got := inferChapterType(fields[0], fields[1]); got != fields[2] {
+			t.Errorf("line %d: inferChapterType(%q, %q) = %q, want %q", n+1, fields[0], fields[1], got, fields[2])
+		}
+	}
+}
+
+func TestChapterTypeVocabulary(t *testing.T) {
 	known := []string{"chapter", "dedication", "epigraph", "copyright", "colophon",
 		"about-author", "acknowledgments", "prologue", "epilogue", "preface", ""}
 	for _, ty := range known {
@@ -86,8 +105,15 @@ func TestUnknownBookTypeWarnsAndRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rilettura fallita: %v", err)
 	}
-	if len(b2.Chapters) != 3 || b2.Chapters[0].Type != "colophon" || b2.Chapters[1].Type != "parties" {
+	if len(b2.Chapters) != 3 || b2.Chapters[0].Type != "colophon" || b2.Chapters[1].Type != "parties" || b2.Chapters[2].Type != "chapter" {
 		t.Fatalf("round-trip non fedele: %+v", b2.Chapters)
+	}
+	rawOut, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawOut), "  type: chapter") {
+		t.Fatal("il writer deve salvare anche il tipo chapter esplicito")
 	}
 }
 

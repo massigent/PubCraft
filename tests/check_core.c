@@ -91,7 +91,45 @@ static int check_toc_policy(void) {
     return failures ? 1 : 0;
 }
 
+static int check_chapter_type_inference_shared_cases(void) {
+    FILE *f = fopen("tests/fixtures/chapter_type_inference.tsv", "r");
+    CHECK(f != NULL, "fixture chapter_type_inference.tsv non leggibile");
+    if (!f) return 1;
+    char line[1024];
+    int row = 0;
+    while (fgets(line, sizeof line, f)) {
+        row++;
+        if (line[0] == '#' || line[0] == '\n') continue;
+        line[strcspn(line, "\r\n")] = 0;
+        char *file = line;
+        char *tab1 = strchr(file, '\t');
+        if (!tab1) { CHECK(0, "fixture riga %d senza primo tab", row); continue; }
+        *tab1++ = 0;
+        char *title = tab1;
+        char *tab2 = strchr(title, '\t');
+        if (!tab2) { CHECK(0, "fixture riga %d senza secondo tab", row); continue; }
+        *tab2++ = 0;
+        const char *got = infer_chapter_type(file, title);
+        CHECK(strcmp(got, tab2) == 0, "fixture riga %d: inferenza(%s, %s) = %s, atteso %s",
+              row, file, title, got, tab2);
+    }
+    fclose(f);
+    printf("chapter-type-inference: %s (%d fallimenti)\n", failures ? "FAIL" : "OK", failures);
+    return failures ? 1 : 0;
+}
+
 static int check_roundtrip_and_guards(void) {
+    /* Binary plist con tabella offset che overflowa: deve essere rifiutato prima di leggere. */
+    {
+        unsigned char bad[42] = {0};
+        memcpy(bad, "bplist00", 8);
+        /* trailer = ultimi 32 byte, quindi parte da bad + 10 */
+        bad[16] = 1; bad[17] = 1; /* offset size e reference size */
+        bad[25] = 2;              /* numObjects = 2 */
+        memset(bad + 34, 0xff, 8); /* offset table = UINT64_MAX: la somma va in overflow */
+        BP bp;
+        CHECK(bp_parse(&bp, bad, sizeof bad) != 0, "binary plist con offset table overflow deve essere rifiutato");
+    }
     /* 1. md_line_needs_escape: prefissi che il loader reinterpreta */
     static const char *esc_yes[] = {
         "# T", "## T", "#### x", "![a](b)", "> quote", ">quote",
@@ -347,6 +385,7 @@ static int check_chapter_title_markdown(void) {
 
 int main(int argc, char **argv) {
     int rc = check_toc_policy();
+    if (check_chapter_type_inference_shared_cases() != 0) rc = 1;
     if (check_chapter_title_markdown() != 0) rc = 1;
     if (check_localized_strings() != 0) rc = 1;
     if (check_roundtrip_and_guards() != 0) rc = 1;

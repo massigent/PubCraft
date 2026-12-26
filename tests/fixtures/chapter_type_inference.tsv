@@ -1,0 +1,30 @@
+# file	title	type
+00-dedica.md		dedication
+	Dedication	dedication
+00-epigrafe.md		epigraph
+	Epigrafe	epigraph
+esergo.md		epigraph
+00-pagina copyright.md		copyright
+	Copyright Page	copyright
+	Colophon	copyright
+00-prologo.md		prologue
+	Prologue	prologue
+epilogo.md		epilogue
+	Epilogo	epilogue
+	Autore	about-author
+	L’autore	about-author
+	Sull’autore	about-author
+	Nota sull’autore	about-author
+about-author.md		about-author
+	About the Author	about-author
+	About Author	about-author
+ringraziamenti.md		acknowledgments
+	ringraziamento	acknowledgments
+	Acknowledgments	acknowledgments
+	Acknowledgements	acknowledgments
+prefazione.md		preface
+	Foreword	preface
+	Il mestiere dell’autore	chapter
+	Una storia senza epilogo	chapter
+	La dedica perduta	chapter
+	epigrafe della vita	chapter

@@ -3,9 +3,11 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
 )
 
 // Vocabolario dei tipi editoriali di sezione. Deve restare identico a
@@ -27,6 +29,62 @@ var knownBookTypes = map[string]bool{
 	"prologue":        true,
 	"epilogue":        true,
 	"preface":         true,
+}
+
+var chapterTypeNames = map[string][]string{
+	"copyright":       {"copyright", "colophon", "pagina copyright", "copyright page"},
+	"dedication":      {"dedica", "dedication"},
+	"epigraph":        {"epigrafe", "epigraph", "esergo"},
+	"prologue":        {"prologo", "prologue"},
+	"epilogue":        {"epilogo", "epilogue"},
+	"about-author":    {"autore", "l autore", "sull autore", "nota sull autore", "about", "about author", "about the author"},
+	"acknowledgments": {"ringraziamenti", "ringraziamento", "acknowledgments", "acknowledgements"},
+	"preface":         {"prefazione", "preface", "foreword"},
+}
+
+func normalizeChapterName(s string) string {
+	var b strings.Builder
+	space := true
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			b.WriteRune(r)
+			space = false
+		} else if !space {
+			b.WriteByte(' ')
+			space = true
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func chapterFileName(file string) string {
+	file = strings.ReplaceAll(file, `\`, `/`)
+	base := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
+	i := 0
+	for i < len(base) && base[i] >= '0' && base[i] <= '9' {
+		i++
+	}
+	if i > 0 && i < len(base) && (base[i] == '-' || base[i] == '_' || base[i] == ' ') {
+		for i < len(base) && (base[i] == '-' || base[i] == '_' || base[i] == ' ') {
+			i++
+		}
+		base = base[i:]
+	}
+	return base
+}
+
+// inferChapterType matches normalized full names only, in title or file base.
+func inferChapterType(file, title string) string {
+	fileName := normalizeChapterName(chapterFileName(file))
+	titleName := normalizeChapterName(title)
+	for _, typ := range []string{"copyright", "dedication", "epigraph", "prologue", "epilogue", "about-author", "acknowledgments", "preface"} {
+		for _, name := range chapterTypeNames[typ] {
+			if fileName == name || titleName == name {
+				return typ
+			}
+		}
+	}
+	return "chapter"
 }
 
 // canonicalBookType normalizza un tipo di sezione al nome usato dal

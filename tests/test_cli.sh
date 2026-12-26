@@ -734,6 +734,44 @@ printf '%s' "$(unzip -p "$TMP_DIR/v17/out.epub" OEBPS/content.opf)" | grep -q '<
     || { echo "FALLITO: il titolo del libro non deve essere trattato come Markdown." >&2; exit 1; }
 echo "  ✔ titoli di capitolo con Markdown reso (stampa, EPUB, nav) e testo puro dove serve (title, NCX)."
 
+# Regression: immagine inline e testo successivo non devono sparire dall'EPUB.
+mkdir -p "$TMP_DIR/v18/images"
+for img in 1 2 3; do printf 'synthetic-image-%s' "$img" > "$TMP_DIR/v18/images/$img.png"; done
+printf 'title: Inline\nauthor: Test\nchapters:\n- file: c.md\n  title: Inline\n' > "$TMP_DIR/v18/book.yaml"
+printf 'Prima ![x](images/1.png) mezzo ![insicura](../outside.png) dopo ![y](images/2.png) fine\n![inizio](images/2.png) altro ![z](images/3.png) conclusione e ![incompleta\n' > "$TMP_DIR/v18/c.md"
+"$BIN" build "$TMP_DIR/v18" "$TMP_DIR/v18/out.epub" >/dev/null
+INLINE_XHTML=$(unzip -p "$TMP_DIR/v18/out.epub" OEBPS/chap001.xhtml)
+for img in 1 2 3; do printf '%s' "$INLINE_XHTML" | grep -q "images/$img.png" || { echo "FALLITO: immagine inline $img non esportata." >&2; exit 1; }; done
+for text in rima mezzo insicura dopo fine altro conclusione incompleta; do
+    printf '%s' "$INLINE_XHTML" | grep -q "$text" || { echo "FALLITO: testo '$text' perso intorno alle immagini." >&2; exit 1; }
+done
+"$BIN" build-print "$TMP_DIR/v18" "$TMP_DIR/v18/print" >/dev/null
+INLINE_PRINT=$(<"$TMP_DIR/v18/print/print.html")
+for img in 1 2 3; do printf '%s' "$INLINE_PRINT" | grep -q "images/$img.png" || { echo "FALLITO: immagine inline $img non inclusa nella stampa." >&2; exit 1; }; done
+printf '%s' "$INLINE_PRINT" | grep -q 'conclusione' || { echo "FALLITO: testo dopo più immagini perso in stampa." >&2; exit 1; }
+
+# Regression: i nomi dei capitoli non devono classificare per sottostringa.
+mkdir -p "$TMP_DIR/v20"
+printf 'title: Nome intero\nchapters:\n- file: 01.md\n  title: Una vita dedicata al mare\n' > "$TMP_DIR/v20/book.yaml"
+printf 'Testo.\n' > "$TMP_DIR/v20/01.md"
+"$BIN" build "$TMP_DIR/v20" "$TMP_DIR/v20/out.epub" >/dev/null
+unzip -p "$TMP_DIR/v20/out.epub" OEBPS/chap001.xhtml | grep -q '<h2>Una vita dedicata al mare</h2>' \
+    || { echo "FALLITO: inferenza per sottostringa ha nascosto un titolo di capitolo." >&2; exit 1; }
+
+# Regression: un fallimento di zip non deve distruggere il file EPUB precedente.
+mkdir -p "$TMP_DIR/failbin" "$TMP_DIR/v19"
+printf '#!/bin/sh\nexit 1\n' > "$TMP_DIR/failbin/zip"
+chmod +x "$TMP_DIR/failbin/zip"
+printf 'title: Atomic\nauthor: Test\nchapters:\n- file: c.md\n  title: Atomic\n' > "$TMP_DIR/v19/book.yaml"
+printf 'Testo.\n' > "$TMP_DIR/v19/c.md"
+printf 'OLD-EPUB-BYTES' > "$TMP_DIR/v19/out.epub"
+cp "$TMP_DIR/v19/out.epub" "$TMP_DIR/v19/expected.epub"
+if PATH="$TMP_DIR/failbin:$PATH" "$BIN" build "$TMP_DIR/v19" "$TMP_DIR/v19/out.epub" >/dev/null 2>&1; then
+    echo "FALLITO: export EPUB doveva fallire con zip guasto." >&2; exit 1
+fi
+cmp "$TMP_DIR/v19/expected.epub" "$TMP_DIR/v19/out.epub" || { echo "FALLITO: EPUB precedente modificato dopo errore zip." >&2; exit 1; }
+echo "  ✔ immagine inline/testo conservati e sostituzione EPUB atomica verificata."
+
 echo "=========================================================="
 echo " TUTTI I TEST DELLA CLI PUBCRAFT SONO STATI SUPERATI CON SUCCESSO! "
 echo "=========================================================="
