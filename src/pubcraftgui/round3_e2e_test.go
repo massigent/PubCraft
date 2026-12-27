@@ -24,7 +24,10 @@ func round3Book(t *testing.T, extraYAML string, chapters []struct {
 	var y strings.Builder
 	y.WriteString("title: Libro Tornata Tre\nauthor: Autore Prova\nlanguage: it\n")
 	y.WriteString(extraYAML)
-	y.WriteString("toc:\n  subheads: true\nchapters:\n")
+	if !strings.Contains(extraYAML, "toc:") {
+		y.WriteString("toc:\n  subheads: true\n")
+	}
+	y.WriteString("chapters:\n")
 	for i, ch := range chapters {
 		y.WriteString("- file: " + ch.file + "\n  title: " + ch.title + "\n")
 		if ch.typ != "" {
@@ -486,6 +489,74 @@ func TestRenderPrintCoreFrontMatterRomanChapterStartRightE2E(t *testing.T) {
 		t.Run("runningheads="+heads, func(t *testing.T) {
 			testRomanChapterStartRight(t, "runningheads: "+heads+"\n")
 		})
+	}
+}
+
+func TestRenderPrintCoreRomanRightWithoutTocPageNumbersE2E(t *testing.T) {
+	if os.Getenv("PUBCRAFT_E2E_PDF") != "1" {
+		t.Skip("e2e disattivato (impostare PUBCRAFT_E2E_PDF=1)")
+	}
+	vDir, b := round3Book(t, "frontmatternumbers: roman\nchapterstart: right\ntoc:\n  pagenumbers: false\n", []struct {
+		file, title, typ string
+	}{
+		{"pref.md", "Prefazione", "preface"},
+		{"cap1.md", "Capitolo Alfa", ""},
+		{"cap2.md", "Capitolo Bravo", ""},
+		{"cap3.md", "Capitolo Charlie", ""},
+	}, 90)
+	if toolPath == "" {
+		toolPath, _ = filepath.Abs(filepath.Join("..", "..", "build", "pubcraft"))
+	}
+	if findPDFBrowser() == "" {
+		t.Skip("nessun motore PDF installato")
+	}
+	withCleanBuild(t, "")
+	exportDir := filepath.Join(vDir, "export-mappa")
+	_, _, _, exportPages, exportMap, err := renderPrintCore(vDir, b, "6x9", 90, false, exportDir, findPDFBrowser(), nil, true)
+	if err != nil {
+		t.Fatalf("generazione mappa export: %v", err)
+	}
+	outDir := filepath.Join(vDir, "preview-anteprima")
+	html, pdf, _, _, _, err := renderPrintCore(vDir, b, "6x9", exportPages, false, outDir, findPDFBrowser(), exportMap, false)
+	if err != nil {
+		t.Fatalf("renderPrintCore (percorso anteprima): %v", err)
+	}
+	if _, err := os.Stat(pdf); err != nil {
+		t.Fatalf("PDF anteprima non creato: %v", err)
+	}
+	texts := pdfPageTextsForTest(t, pdf)
+	first := round3PageWith(t, texts, "Marker2InizioUnivoco")
+	if first < 1 || first%2 != 1 {
+		t.Fatalf("il corpo deve iniziare su una pagina fisica dispari, ottenuto %d", first)
+	}
+	if got := folioOfPage(texts[first-1]); got != "1" {
+		t.Fatalf("il primo folio del corpo deve ripartire da 1, ottenuto %q sulla pagina %d", got, first)
+	}
+	for i := 0; i < first-1; i++ {
+		if strings.TrimSpace(texts[i]) == "" {
+			continue
+		}
+		folio := folioOfPage(texts[i])
+		if folio != "" && strings.Trim(folio, "ivxlcdm") != "" {
+			t.Errorf("folio frontmatter non romano alla pagina fisica %d: %q", i+1, folio)
+		}
+	}
+	for _, title := range []string{"Capitolo Alfa", "Capitolo Bravo", "Capitolo Charlie"} {
+		page := -1
+		for i := first - 1; i < len(texts); i++ {
+			if strings.Contains(texts[i], squash(strings.ToUpper(title))) {
+				page = i + 1
+				break
+			}
+		}
+		if page < 0 || page%2 != 1 {
+			t.Errorf("apertura %s non a destra: pagina %d", title, page)
+		}
+	}
+	for _, entry := range round3TocEntries(t, html) {
+		if entry.num != "" {
+			t.Errorf("toc.pagenumbers=false ma %s stampa numero %q", entry.title, entry.num)
+		}
 	}
 }
 

@@ -300,7 +300,7 @@ func chapterExtraFields(item *yaml.Node) string {
 			}
 			raw := "null"
 			if value.Style&yaml.TaggedStyle != 0 {
-				raw = value.ShortTag() + " " + strconv.Quote(value.Value)
+				raw = yamlExplicitTag(value) + " " + strconv.Quote(value.Value)
 			} else if value.ShortTag() != "!!null" {
 				raw = rawScalarText(*value)
 			}
@@ -336,12 +336,127 @@ func isVaultChapterName(name string) bool {
 	return isMarkdownFile(name)
 }
 
+// yamlExplicitTag mantiene i tag abbreviati e racchiude gli URI nel formato YAML verbatim.
+func yamlExplicitTag(node *yaml.Node) string {
+	tag := node.ShortTag()
+	if strings.HasPrefix(tag, "!") {
+		return tag
+	}
+	// yaml.v3 espone i tag URI dopo percent-decoding; un URI verbatim YAML
+	// deve ri-escapare almeno '%' e gli spazi, altrimenti il testo scritto
+	// non è più YAML valido e il tag cambia al rileggere.
+	var escaped strings.Builder
+	for _, c := range []byte(tag) {
+		if c <= 0x20 || c == '%' || c == '<' || c == '>' || c == '"' || c == '{' || c == '}' || c == '|' || c == '^' || c == '`' {
+			fmt.Fprintf(&escaped, "%%%02X", c)
+		} else {
+			escaped.WriteByte(c)
+		}
+	}
+	return "!<" + escaped.String() + ">"
+}
+
+// frontmatterScalar replica clean_yaml_val del loader C, che non è un parser
+// YAML generale: null e ~ sono testo, gli escape ignoti perdono il backslash,
+// e tutto ciò che segue la virgoletta di chiusura viene ignorato.
+func frontmatterScalar(raw string) (string, bool) {
+	raw = strings.Trim(raw, " \t\r\n")
+	if len(raw) > 0 && (raw[0] == '\'' || raw[0] == '"') {
+		quote := raw[0]
+		end := -1
+		for i := 1; i < len(raw); i++ {
+			if quote == '"' && raw[i] == '\\' && i+1 < len(raw) {
+				i++
+			} else if raw[i] == quote {
+				if quote == '\'' && i+1 < len(raw) && raw[i+1] == '\'' {
+					i++
+				} else {
+					end = i
+					break
+				}
+			}
+		}
+		if end >= 0 {
+			var out strings.Builder
+			for i := 1; i < end; i++ {
+				c := raw[i]
+				if quote == '\'' && c == '\'' && i+1 < end && raw[i+1] == '\'' {
+					out.WriteByte('\'')
+					i++
+				} else if quote == '"' && c == '\\' && i+1 < end {
+					i++
+					switch raw[i] {
+					case 'n':
+						out.WriteByte('\n')
+					case 'r':
+						out.WriteByte('\r')
+					case 't':
+						out.WriteByte('\t')
+					case 'x', 'u':
+						digits := 2
+						if raw[i] == 'u' {
+							digits = 4
+						}
+						var value uint64
+						var err error
+						if i+digits < end {
+							for _, h := range []byte(raw[i+1 : i+1+digits]) {
+								if !((h >= '0' && h <= '9') || (h >= 'a' && h <= 'f') || (h >= 'A' && h <= 'F')) {
+									err = fmt.Errorf("escape esadecimale non valido")
+									break
+								}
+							}
+							if err == nil {
+								value, err = strconv.ParseUint(raw[i+1:i+1+digits], 16, 16)
+							}
+						} else {
+							err = fmt.Errorf("escape incompleto")
+						}
+						if err != nil {
+							out.WriteByte(raw[i])
+							break
+						}
+						i += digits
+						if digits == 2 || value <= 0x7f {
+							out.WriteByte(byte(value))
+						} else if value <= 0x7ff {
+							out.WriteByte(byte(0xc0 | value>>6))
+							out.WriteByte(byte(0x80 | value&0x3f))
+						} else {
+							out.WriteByte(byte(0xe0 | value>>12))
+							out.WriteByte(byte(0x80 | value>>6&0x3f))
+							out.WriteByte(byte(0x80 | value&0x3f))
+						}
+					default:
+						out.WriteByte(raw[i])
+					}
+				} else {
+					out.WriteByte(c)
+				}
+			}
+			value := out.String()
+			// Il valore C è una stringa terminata al primo byte NUL.
+			if zero := strings.IndexByte(value, 0); zero >= 0 {
+				value = value[:zero]
+			}
+			return value, true
+		}
+	}
+	if comment := strings.Index(raw, " #"); comment >= 0 {
+		raw = strings.Trim(raw[:comment], " \t\r\n")
+	}
+	return raw, true
+}
+
 // rawScalarText restituisce il testo da riscrivere per un metadato extra:
-// gli scalari plain su singola riga vengono preservati alla lettera così che
-// numeri ("5") e booleani ("yes") non diventino stringhe quotate al rewrite.
-// La riscrittura verbatim è ammessa solo se riletta produce la stessa stringa
-// (esclude commenti troncati come "a #b", mappe come "a: b", ecc.).
+// gli scalari plain vengono preservati solo se riletti producono lo stesso
+// valore, senza reinterpretare commenti o strutture YAML.
 func rawScalarText(node yaml.Node) string {
+	// Explicit YAML tags are part of the scalar's meaning and must survive a
+	// GUI rewrite (for example !<tag:example.org,2026:person> Anna).
+	if node.Style&yaml.TaggedStyle != 0 {
+		return yamlExplicitTag(&node) + " " + yamlScalar(node.Value)
+	}
 	if node.Style == 0 && node.Value != "" && !strings.ContainsAny(node.Value, "\n\r") {
 		var probe string
 		if err := yaml.Unmarshal([]byte(node.Value), &probe); err == nil && probe == node.Value {

@@ -16,16 +16,20 @@
 - **Images in the middle of a line are exported**, and text on the same line as an image is no longer lost.
 - **A failed EPUB export keeps the previous EPUB.** The new file replaces the old one only on success.
 - **Your own chapter keys** in `book.yaml` (for example `pov:`) survive saving.
+- Chapter titles and types read from a chapter's front matter are the same in the app and in the command line, and image captions containing brackets no longer drop the picture.
+- Image files with `#` or spaces in their name display correctly.
 - A damaged `.vellum` file no longer crashes PubCraft.
 
 ### Markdown
 
+- **Bold and italic now follow the CommonMark standard**, including nested and adjacent cases such as `*a **b***`.
 - Backslash escapes work (`\*` prints an asterisk); asterisks surrounded by spaces (`2 * 3 * 4`) stay literal instead of becoming italics.
 - Image paths may contain parentheses or `..` inside a file name, and may be followed by a title.
 
 ### Print, EPUB and tools
 
 - With `frontmatternumbers: roman` and `chapterstart: right`, blank pages inside the body now count (without printing a number), so right-hand pages keep odd numbers.
+- `chapterstart: right` also works when page numbers are turned off in the table of contents.
 - No empty author element in the EPUB when the author is blank.
 - MCP: corrected the export tool schema; no more replies to notifications.
 
@@ -69,16 +73,20 @@
 - **Le immagini a metà riga vengono esportate**, e il testo sulla stessa riga di un'immagine non si perde più.
 - **Un'esportazione EPUB fallita conserva l'EPUB precedente.** Il nuovo file sostituisce il vecchio solo se tutto va a buon fine.
 - **Le chiavi personali dei capitoli** in `book.yaml` (per esempio `pov:`) restano dopo il salvataggio.
+- Titoli e tipi letti dal frontmatter di un capitolo sono gli stessi nell'app e da riga di comando, e le didascalie con parentesi quadre non fanno più sparire l'immagine.
+- Le immagini con `#` o spazi nel nome del file si vedono correttamente.
 - Un file `.vellum` danneggiato non fa più chiudere PubCraft.
 
 ### Markdown
 
+- **Grassetto e corsivo ora seguono lo standard CommonMark**, anche nei casi annidati o adiacenti come `*a **b***`.
 - L'escape con la barra rovesciata funziona (`\*` stampa un asterisco); gli asterischi tra spazi (`2 * 3 * 4`) restano tali invece di diventare corsivo.
 - I percorsi delle immagini possono contenere parentesi o `..` nel nome del file, ed essere seguiti da un titolo.
 
 ### Stampa, EPUB e strumenti
 
 - Con `frontmatternumbers: roman` e `chapterstart: right` le pagine bianche del corpo ora contano (senza stampare il numero), così le pagine destre restano dispari.
+- `chapterstart: right` funziona anche con i numeri di pagina disattivati nell'indice.
 - Nessun elemento autore vuoto nell'EPUB se l'autore è vuoto.
 - MCP: corretto lo schema dello strumento di esportazione; niente più risposte alle notifiche.
 

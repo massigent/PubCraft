@@ -1268,10 +1268,19 @@ static int unzip_to(const char *src_archive, const char *dest) {
     return system(cmd);
 #endif
 }
+static char *pc_temp_template_suffix(char *tmpl) {
+    size_t n = strlen(tmpl);
+    if (n < 6) return NULL;
+    char *suffix = tmpl + n - 6;
+    return memcmp(suffix, "XXXXXX", 6) == 0 ? suffix : NULL;
+}
+
 static char *pc_mkdtemp(char *tmpl) {
-#ifdef _WIN32
-    char *x = strstr(tmpl, "XXXXXX");
+    char *x = pc_temp_template_suffix(tmpl);
     if (!x) return NULL;
+#ifdef _WIN32
+    /* Only the final temporary placeholder is replaced; an earlier path
+     * component may itself contain XXXXXX. */
     static unsigned long counter = 0;
     for (int retry = 0; retry < 1000; retry++) {
         unsigned int r = (unsigned int)rand() ^ (unsigned int)(++counter) ^ (unsigned int)time(NULL);
@@ -1495,6 +1504,22 @@ static void fprint_esc(FILE *f, const char *s) {
     free(clean);
 }
 
+/* Encode path components in HTML/XHTML URLs; XML escaping alone leaves '#'
+ * as a fragment delimiter and spaces/non-ASCII bytes ambiguous to readers. */
+static void fprint_url_path(FILE *f, const char *s) {
+    static const char hex[] = "0123456789ABCDEF";
+    if (!s) return;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        unsigned char c = *p;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~' || c == '/') {
+            fputc(c, f);
+        } else {
+            fputc('%', f); fputc(hex[c >> 4], f); fputc(hex[c & 15], f);
+        }
+    }
+}
+
 /* Opzioni di resa inline: il corpo rende anche i link, l'indice no (un <a>
  * dentro l'<a> della voce non è valido), l'NCX vuole testo puro. */
 #define MD_INLINE_LINKS 1u /* rendi [testo](url) come <a href> */
@@ -1568,6 +1593,105 @@ static const char *md_find_closer(const char *start, char m, int n) {
     return NULL;
 }
 
+/* Enfasi secondo CommonMark: le sequenze di `*` e `_` si raccolgono in una
+ * passata, si accoppiano con la pila di delimitatori e si rendono nella
+ * seconda passata. */
+typedef struct {
+    size_t pos, len, left;      /* posizione, lunghezza, caratteri non usati */
+    int can_open, can_close, active;
+    size_t nopen, nclose;
+    unsigned char *open, *close; /* 1 = em, 2 = strong, in ordine di accoppiamento */
+} MdDelim;
+
+/* Lunghezza del costrutto indivisibile che inizia in p (escape, immagine
+ * escapata, codice inline, link), 0 se non ce n'e' uno. */
+static size_t md_atom_len(const char *p) {
+    if (p[0] == '\\' && p[1] == '!' && p[2] == '[') return 3;
+    if (md_is_escape(p)) return 2;
+    if (*p == '`') {
+        const char *end = strchr(p + 1, '`');
+        if (end) return (size_t)(end + 1 - p);
+    }
+    if (*p == '[') {
+        const char *cb = md_find_char(p + 1, ']');
+        if (cb && cb[1] == '(') {
+            const char *cp = md_find_char(cb + 2, ')');
+            if (cp) return (size_t)(cp + 1 - p);
+        }
+    }
+    return 0;
+}
+
+static int md_space_at(const char *p) {
+    return !*p || isspace((unsigned char)*p) ||
+           ((unsigned char)p[0] == 0xC2 && (unsigned char)p[1] == 0xA0);
+}
+
+static void md_classify(const char *s, MdDelim *d) {
+    const char *run = s + d->pos, *after = run + d->len, *before = run;
+    if (before > s) {
+        before--;
+        while (before > s && ((unsigned char)*before & 0xC0) == 0x80) before--;
+    }
+    int bs = run == s || md_space_at(before), as = md_space_at(after);
+    int bp = !bs && md_punct_at(before), ap = !as && md_punct_at(after);
+    int left = !as && (!ap || bs || bp);
+    int right = !bs && (!bp || as || ap);
+    d->can_open = *run == '_' ? left && (!right || bp) : left;
+    d->can_close = *run == '_' ? right && (!left || ap) : right;
+}
+
+static MdDelim *md_delimiters(const char *s, size_t *count) {
+    MdDelim *d = NULL;
+    size_t n = 0, cap = 0;
+    for (const char *p = s; *p;) {
+        size_t atom = md_atom_len(p);
+        if (atom) { p += atom; continue; }
+        if (*p != '*' && *p != '_') { p++; continue; }
+        const char *q = p;
+        while (*q == *p) q++;
+        if (n == cap) {
+            cap = cap ? cap * 2 : 8;
+            MdDelim *grown = realloc(d, cap * sizeof *d);
+            if (!grown) die("realloc");
+            d = grown;
+        }
+        MdDelim *x = &d[n++];
+        memset(x, 0, sizeof *x);
+        x->pos = (size_t)(p - s);
+        x->len = x->left = (size_t)(q - p);
+        x->active = 1;
+        md_classify(s, x);
+        x->open = malloc(x->len);
+        x->close = malloc(x->len);
+        if (!x->open || !x->close) die("malloc");
+        p = q;
+    }
+    for (size_t c = 0; c < n; c++) {
+        while (d[c].active && d[c].can_close && d[c].left) {
+            size_t o = c;
+            int found = 0;
+            while (o-- > 0) {
+                if (!d[o].active || !d[o].can_open || !d[o].left || s[d[o].pos] != s[d[c].pos]) continue;
+                /* "regola del 3" */
+                if ((d[o].can_close || d[c].can_open) && (d[o].len + d[c].len) % 3 == 0 &&
+                    (d[o].len % 3 || d[c].len % 3)) continue;
+                found = 1;
+                break;
+            }
+            if (!found) break;
+            size_t use = d[o].left >= 2 && d[c].left >= 2 ? 2 : 1;
+            d[o].open[d[o].nopen++] = (unsigned char)use;
+            d[c].close[d[c].nclose++] = (unsigned char)use;
+            d[o].left -= use;
+            d[c].left -= use;
+            for (size_t k = o + 1; k < c; k++) d[k].active = 0;
+        }
+    }
+    *count = n;
+    return d;
+}
+
 static void md_inline(FILE *f, const char *s, unsigned mdflags) {
     if (!s) return;
     char *clean = xml_sanitize_utf8(s);
@@ -1576,7 +1700,17 @@ static void md_inline(FILE *f, const char *s, unsigned mdflags) {
     const int plain = (mdflags & MD_INLINE_PLAIN) != 0;
     const int links = (mdflags & MD_INLINE_LINKS) != 0;
     const char *p = s;
+    size_t ndelim = 0, nd = 0;
+    MdDelim *delim = md_delimiters(s, &ndelim);
     while (*p) {
+        /* An escaped image opener is literal as a whole: consuming only `\\!`
+         * would expose `[label](url)` to the ordinary link parser. */
+        if (p[0] == '\\' && p[1] == '!' && p[2] == '[') {
+            fprint_esc_char(f, '!');
+            fprint_esc_char(f, '[');
+            p += 3;
+            continue;
+        }
         if (md_is_escape(p)) {
             fprint_esc_char(f, p[1]);
             p += 2;
@@ -1621,78 +1755,23 @@ static void md_inline(FILE *f, const char *s, unsigned mdflags) {
                 }
             }
         }
-        /* Grassetto e corsivo *** o ___ */
-        if ((p[0] == '*' && p[1] == '*' && p[2] == '*') || (p[0] == '_' && p[1] == '_' && p[2] == '_')) {
-            char m = p[0];
-            if (m == '_' && p > s && isalnum((unsigned char)p[-1])) {
-                fprint_esc_char(f, *p);
-                p++;
-                continue;
-            }
-            const char *end = md_can_open(s, p, 3) ? md_find_closer(p + 3, m, 3) : NULL;
-            if (end && end > p + 3) {
-                if (!plain) fputs("<strong><em>", f);
-                size_t n = (size_t)(end - (p + 3));
-                char *sub = malloc(n + 1);
-                if (sub) {
-                    memcpy(sub, p + 3, n); sub[n] = 0;
-                    md_inline(f, sub, mdflags);
-                    free(sub);
-                }
-                if (!plain) fputs("</em></strong>", f);
-                p = end + 3;
-                continue;
-            }
-        }
-        /* Grassetto ** o __ */
-        if ((p[0] == '*' && p[1] == '*') || (p[0] == '_' && p[1] == '_')) {
-            char m = p[0];
-            if (m == '_' && p > s && isalnum((unsigned char)p[-1])) {
-                fprint_esc_char(f, *p);
-                p++;
-                continue;
-            }
-            const char *end = md_can_open(s, p, 2) ? md_find_closer(p + 2, m, 2) : NULL;
-            if (end && end > p + 2) {
-                if (!plain) fputs("<strong>", f);
-                size_t n = (size_t)(end - (p + 2));
-                char *sub = malloc(n + 1);
-                if (sub) {
-                    memcpy(sub, p + 2, n); sub[n] = 0;
-                    md_inline(f, sub, mdflags);
-                    free(sub);
-                }
-                if (!plain) fputs("</strong>", f);
-                p = end + 2;
-                continue;
-            }
-        }
-        /* Corsivo * o _ */
-        if (*p == '*' || *p == '_') {
-            char m = *p;
-            if (m == '_' && p > s && isalnum((unsigned char)p[-1])) {
-                fprint_esc_char(f, *p);
-                p++;
-                continue;
-            }
-            const char *end = md_can_open(s, p, 1) ? md_find_closer(p + 1, m, 1) : NULL;
-            if (end && end > p + 1) {
-                if (!plain) fputs("<em>", f);
-                size_t n = (size_t)(end - (p + 1));
-                char *sub = malloc(n + 1);
-                if (sub) {
-                    memcpy(sub, p + 1, n); sub[n] = 0;
-                    md_inline(f, sub, mdflags);
-                    free(sub);
-                }
-                if (!plain) fputs("</em>", f);
-                p = end + 1;
-                continue;
-            }
+        /* Grassetto e corsivo: tag e delimitatori non usati della sequenza */
+        if (nd < ndelim && (size_t)(p - s) == delim[nd].pos) {
+            MdDelim *d = &delim[nd++];
+            for (size_t k = 0; k < d->nclose; k++)
+                if (!plain) fputs(d->close[k] == 2 ? "</strong>" : "</em>", f);
+            for (size_t k = 0; k < d->left; k++) fputc(*p, f);
+            for (size_t k = d->nopen; k-- > 0;)
+                if (!plain) fputs(d->open[k] == 2 ? "<strong>" : "<em>", f);
+            p += d->len;
+            free(d->open);
+            free(d->close);
+            continue;
         }
         fprint_esc_char(f, *p);
         p++;
     }
+    free(delim);
     free(clean);
 }
 
@@ -1852,15 +1931,21 @@ static void fprint_esc_with_first_phrase(FILE *f, const char *s) {
     s = clean;
     const char *p = s;
     while (*p == ' ' || *p == '\t') p++;
-    int words = 0;
+    int words = 0, literal_escaped_image = 0;
     const char *end_phrase = p;
     while (*end_phrase && words < 3) {
-        if (*end_phrase == ' ' || *end_phrase == '\t') {
+        if (*end_phrase == '!' && end_phrase > p && end_phrase[-1] == '\\' && end_phrase[1] == '[')
+            literal_escaped_image = 1;
+        if (*end_phrase == ')' && literal_escaped_image) {
+            literal_escaped_image = 0;
+            end_phrase++;
+        } else if (*end_phrase == ' ' || *end_phrase == '\t') {
             words++;
             while (*end_phrase == ' ' || *end_phrase == '\t') end_phrase++;
         } else if (*end_phrase == ',' || *end_phrase == '.' || *end_phrase == ';' || *end_phrase == ':' || *end_phrase == '!' || *end_phrase == '?') {
+            int escaped_image = *end_phrase == '!' && end_phrase > p && end_phrase[-1] == '\\' && end_phrase[1] == '[';
             end_phrase++;
-            break;
+            if (!escaped_image && !literal_escaped_image) break;
         } else {
             end_phrase++;
         }
@@ -2624,7 +2709,7 @@ static int export_html_book(Book *bk, const char *imgd, const char *outdir) {
             } else if (s->type == SEG_IMAGE) {
                 if (s->text) {
                     fprintf(f, "<figure><img src=\"images/");
-                    fprint_esc(f, s->text);
+                    fprint_url_path(f, s->text);
                     fprintf(f, "\" alt=\"");
                     fprint_esc(f, s->caption ? s->caption : "");
                     fprintf(f, "\">");
@@ -2946,7 +3031,7 @@ static int export_epub_book(Book *bk, const char *imgd, const char *outepub, int
             } else if (s->type == SEG_IMAGE) {
                 if (s->text) {
                     fprintf(f, "<figure><img src=\"images/");
-                    fprint_esc(f, s->text);
+                    fprint_url_path(f, s->text);
                     fprintf(f, "\" alt=\"");
                     fprint_esc(f, s->caption ? s->caption : "");
                     fprintf(f, "\"/>");
@@ -3183,14 +3268,14 @@ static int export_epub_book(Book *bk, const char *imgd, const char *outepub, int
                 c + 1, c + 1);
     if (cover_file) {
         fprintf(opf, "<item id=\"cover\" href=\"images/");
-        fprint_esc(opf, cover_file);
+        fprint_url_path(opf, cover_file);
         fprintf(opf, "\" media-type=\"%s\" properties=\"cover-image\"/>\n",
                 media_type_for(cover_file));
     }
     for (size_t k = 0; k < nused; k++) {
         if (cover_file && !strcmp(used[k], cover_file)) continue;
         fprintf(opf, "<item id=\"img%zu\" href=\"images/", k);
-        fprint_esc(opf, used[k]);
+        fprint_url_path(opf, used[k]);
         fprintf(opf, "\" media-type=\"%s\"/>\n", media_type_for(used[k]));
     }
     fprintf(opf, "<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/>\n</manifest>\n");
@@ -3393,12 +3478,17 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
     PgMapEnt *pm = NULL;
     size_t npm = 0;
     int have_map = 0;
-    if (bk->toc_pagenumbers && pgmap_load(pagemap_path, &pm, &npm) == 0 && npm > 0)
+    /* La mappa serve anche a `chapterstart: right` e ai folii romani:
+     * l'opzione TOC controlla solo se i numeri vengono mostrati, non se
+     * l'impaginazione deve correggere le aperture dispari. */
+    if ((bk->toc_pagenumbers || bk->chapterstart_right || bk->frontmatter_roman) &&
+        pgmap_load(pagemap_path, &pm, &npm) == 0 && npm > 0)
         have_map = 1;
     /* I numeri nell'indice compaiono solo con una mappa nota o, per la
      * passata di esplorazione della GUI (--toc-probe), insieme ai marcatori
      * PCMAP. Senza mappa e senza sonda: indice senza numeri ne' marcatori. */
     int show_toc_numbers = bk->toc_pagenumbers && (have_map || toc_probe);
+    int emit_probe_markers = toc_probe && !have_map;
     if (bk->toc_pagenumbers && !have_map && !toc_probe)
         fprintf(stderr, "avviso: i numeri di pagina dell'indice richiedono la GUI oppure --toc-pagemap (indice senza numeri)\n");
     TocEntry *tocv = NULL;
@@ -3597,7 +3687,7 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
     }
     if (show_toc_numbers)
         fprintf(f, ".toc-p { display: table-cell; width: 3em; text-align: right; vertical-align: bottom; white-space: nowrap; font-variant-numeric: lining-nums; }\n");
-    if (show_toc_numbers && !have_map)
+    if (emit_probe_markers)
         fprintf(f, ".pgmark { color: #ffffff; font-size: .5pt; position: absolute; }\n");
     char fnd_css[PATH_MAX];
     snprintf(fnd_css, sizeof fnd_css, "%s/fonts", outdir);
@@ -3793,7 +3883,7 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
             /* marcatore nascosto (bianco su bianco, .5pt) per l'estrazione
              * pagina→voce TOC nella passata di esplorazione; viene rimosso
              * nella passata finale quando la mappa è nota */
-            if (show_toc_numbers && !have_map)
+            if (emit_probe_markers)
                 fprintf(f, "<span class=\"pgmark\">PCMAP-ch%zu-</span>\n", i + 1);
         }
         int first = 1, subn = 0;
@@ -3809,7 +3899,7 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
                 fprintf(f, "<h3 id=\"ch%zu-s%d\">", i + 1, subn);
                 fprint_md_inline(f, s->text ? s->text : "");
                 fprintf(f, "</h3>\n");
-                if (show_toc_numbers && !have_map && !is_copy && !is_ded && !is_epi)
+                if (emit_probe_markers && !is_copy && !is_ded && !is_epi)
                     fprintf(f, "<span class=\"pgmark\">PCMAP-ch%zu-s%d-</span>\n", i + 1, subn);
                 first = 1;
             } else if (s->type == SEG_H3) {
@@ -3851,7 +3941,7 @@ static int export_print_book(Book *bk, const char *imgd, const char *outdir,
             } else if (s->type == SEG_IMAGE) {
                 if (s->text) {
                     fprintf(f, "<figure><img src=\"images/");
-                    fprint_esc(f, s->text);
+                    fprint_url_path(f, s->text);
                     fprintf(f, "\" alt=\"");
                     fprint_esc(f, s->caption ? s->caption : "");
                     fprintf(f, "\">");
@@ -4253,6 +4343,14 @@ static int md_line_needs_escape(const char *line) {
 }
 
 /* ---- scrittura vault ---- */
+static void fprint_md_image_caption(FILE *f, const char *caption) {
+    if (!caption) return;
+    for (const char *p = caption; *p; p++) {
+        if (*p == '\\' || *p == '[' || *p == ']') fputc('\\', f);
+        fputc(*p, f);
+    }
+}
+
 static int export_md(const char *archive_path, const char *vdir) {
     char *tmp = mk_tmpdir();
     Book bk;
@@ -4307,9 +4405,11 @@ static int export_md(const char *archive_path, const char *vdir) {
             } else if (s->type == SEG_TABLE) {
                 fprintf(f, "%s\n\n", s->text ? s->text : "");
             } else if (s->type == SEG_IMAGE) {
-                if (s->text)
-                    fprintf(f, "![%s](images/%s)\n\n",
-                            s->caption ? s->caption : "", s->text);
+                if (s->text) {
+                    fputs("![", f);
+                    fprint_md_image_caption(f, s->caption ? s->caption : "");
+                    fprintf(f, "](images/%s)\n\n", s->text);
+                }
             } else if (s->text) {
                 const char *pp = s->text;
                 while (*pp) {
@@ -5266,7 +5366,17 @@ static int add_inline_image_segments(Chapter *c, const char *vdir, const char *l
         size_t escapes = 0;
         for (const char *p = im; p > line && p[-1] == '\\'; p--) escapes++;
         if ((escapes & 1) || inline_image_in_span(line, im)) { search = im + 2; continue; }
-        const char *cb = strchr(im + 2, ']');
+        const char *cb = im + 2;
+        int brackets = 0;
+        for (; *cb; cb++) {
+            if (md_is_escape(cb)) { cb++; continue; }
+            if (*cb == '[') brackets++;
+            else if (*cb == ']') {
+                if (!brackets) break;
+                brackets--;
+            }
+        }
+        if (!*cb) cb = NULL;
         const char *op = cb && cb[1] == '(' ? cb + 1 : NULL;
         const char *cl = op ? image_dest_close(op) : NULL;
         const char *nested = strstr(im + 2, "![");
@@ -5649,6 +5759,10 @@ static int load_vault(const char *vdir, Book *bk) {
              * come struttura (altrimenti \> diventa comunque una citazione). */
             int writer_escape = (t[0] == '\\' && md_line_needs_escape(t + 1));
             if (writer_escape) {
+                /* `\\![` is an author's Markdown escape, not the writer's
+                 * structural escape: keep the slash so it cannot become a
+                 * top-level image after removing one backslash. */
+                if (t[1] == '!' && t[2] == '[') goto text_para;
                 t++;
                 goto text_para;   /* la riga escapata resta testo puro */
             }

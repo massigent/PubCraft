@@ -18,10 +18,11 @@ import (
 // MCP JSON-RPC 2.0 Structures
 
 type mcpRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      interface{}     `json:"id,omitempty"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params,omitempty"`
+	JSONRPC       string          `json:"jsonrpc"`
+	ID            interface{}     `json:"id,omitempty"`
+	Method        string          `json:"method"`
+	MethodPresent bool            `json:"-"`
+	Params        json.RawMessage `json:"params,omitempty"`
 }
 
 type mcpResponse struct {
@@ -65,13 +66,7 @@ func RunMCPServer() {
 			continue
 		}
 
-		var req mcpRequest
-		if err := json.Unmarshal(line, &req); err != nil {
-			sendMCPError(writer, nil, -32700, "Parse error: JSON non valido")
-			continue
-		}
-
-		handleMCPRequest(writer, &req)
+		processMCPJSONLine(writer, line)
 	}
 }
 
@@ -102,13 +97,37 @@ func sendMCPError(w *bufio.Writer, id interface{}, code int, message string) {
 	_ = w.Flush()
 }
 
+// processMCPJSONLine handles the actual newline-delimited JSON-RPC ingress.
+// Keeping decoding and dispatch together makes malformed-vs-notification
+// behavior testable without substituting a preconstructed Go struct.
+func processMCPJSONLine(w *bufio.Writer, line []byte) {
+	var req mcpRequest
+	if err := json.Unmarshal(line, &req); err != nil {
+		sendMCPError(w, nil, -32700, "Parse error: JSON non valido")
+		return
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(line, &fields); err != nil || fields == nil {
+		sendMCPError(w, nil, -32600, "Richiesta non valida")
+		return
+	}
+	_, req.MethodPresent = fields["method"]
+	handleMCPRequest(w, &req)
+}
+
 func handleMCPRequest(w *bufio.Writer, req *mcpRequest) {
-	if req.Method == "" {
+	// Una notifica deve comunque contenere il campo method. Se è presente
+	// (anche vuoto) ma non c'è id, non si risponde; se manca, è una richiesta
+	// malformata e JSON-RPC richiede -32600 con id:null.
+	if !req.MethodPresent && req.Method == "" {
 		sendMCPError(w, req.ID, -32600, "Richiesta non valida: method mancante")
 		return
 	}
-	// Senza id è una notifica: JSON-RPC vieta di rispondere, anche con errore.
 	if req.ID == nil {
+		return
+	}
+	if req.Method == "" {
+		sendMCPError(w, req.ID, -32600, "Richiesta non valida: method mancante")
 		return
 	}
 	switch req.Method {

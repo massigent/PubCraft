@@ -434,6 +434,8 @@ func TestAuditMalformedPDF(t *testing.T) {
 
 func TestAuditRaceLastPrintHTML(t *testing.T) {
 	d := t.TempDir()
+	previousTool := toolPath
+	t.Cleanup(func() { toolPath = previousTool })
 	setVault(d)
 	os.WriteFile(filepath.Join(d, "book.yaml"), []byte("title: Audit\nchapters:\n- file: 01.md\n  title: One\n"), 0600)
 	os.WriteFile(filepath.Join(d, "01.md"), []byte("chapter"), 0600)

@@ -10,16 +10,20 @@ PubCraft is pre-release software. Entries describe changes relative to the previ
 - **Images in the middle of a line are exported**, and text on the same line as an image is no longer lost.
 - **A failed EPUB export keeps the previous EPUB.** The new file replaces the old one only on success.
 - **Your own chapter keys** in `book.yaml` (for example `pov:`) survive saving.
+- Chapter titles and types read from a chapter's front matter are the same in the app and in the command line, and image captions containing brackets no longer drop the picture.
+- Image files with `#` or spaces in their name display correctly.
 - A damaged `.vellum` file no longer crashes PubCraft.
 
 ### Changed — Markdown
 
+- **Bold and italic now follow the CommonMark standard**, including nested and adjacent cases such as `*a **b***`.
 - Backslash escapes work (`\*` prints an asterisk); asterisks surrounded by spaces (`2 * 3 * 4`) stay literal instead of becoming italics.
 - Image paths may contain parentheses or `..` inside a file name, and may be followed by a title.
 
 ### Fixed — print, EPUB and tools
 
 - With `frontmatternumbers: roman` and `chapterstart: right`, blank pages inside the body now count (without printing a number), so right-hand pages keep odd numbers.
+- `chapterstart: right` also works when page numbers are turned off in the table of contents.
 - No empty author element in the EPUB when the author is blank.
 - MCP: corrected the export tool schema; no more replies to notifications.
 

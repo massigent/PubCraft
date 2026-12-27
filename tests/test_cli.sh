@@ -737,7 +737,7 @@ echo "  ✔ titoli di capitolo con Markdown reso (stampa, EPUB, nav) e testo pur
 # Regression: immagine inline e testo successivo non devono sparire dall'EPUB.
 mkdir -p "$TMP_DIR/v18/images"
 for img in 1 2 3; do printf 'synthetic-image-%s' "$img" > "$TMP_DIR/v18/images/$img.png"; done
-printf 'title: Inline\nauthor: Test\nchapters:\n- file: c.md\n  title: Inline\n' > "$TMP_DIR/v18/book.yaml"
+printf 'title: Inline\nauthor: Test\nopening: dropcap\nchapters:\n- file: c.md\n  title: Inline\n' > "$TMP_DIR/v18/book.yaml"
 printf 'Prima ![x](./images/1.png) mezzo ![insicura](../outside.png) dopo ![y](images/2.png) fine\n![inizio](images/2.png) altro ![z](images/3.png) conclusione e ![incompleta\n' > "$TMP_DIR/v18/c.md"
 "$BIN" build "$TMP_DIR/v18" "$TMP_DIR/v18/out.epub" >/dev/null
 INLINE_XHTML=$(unzip -p "$TMP_DIR/v18/out.epub" OEBPS/chap001.xhtml)
@@ -752,6 +752,7 @@ printf '%s' "$INLINE_PRINT" | grep -q 'conclusione' || { echo "FALLITO: testo do
 # Invalid, code, escaped and crossing emphasis references must remain text;
 # a later valid image must still be split out without losing surrounding text.
 cat > "$TMP_DIR/v18/c.md" <<'EOF'
+\![esempio](images/1.png) poi ![vera](images/1.png) fine.
 Invalid ![bad] gap (images/1.png) tail
 Code `![code](images/1.png)` tail
 Escape \![escaped](images/1.png) tail
@@ -759,14 +760,41 @@ Emphasis *before ![em](images/1.png) after* tail
 Bold **before ![bold](images/1.png) after** tail
 Nested *before **inside ![nested](images/1.png) after** end* tail
 Valid ![ok](./images/2.png) final
+![La stazione [foto d'archivio]](images/1.png)
+![La stazione \] est](images/2.png)
+Prima ![Fig. 2](<images/Figura #2.png>) dopo
+\![didascalia](images/1.png)
+*prima **forte** dopo*
 EOF
+printf 'synthetic-image-hash-fragment' > "$TMP_DIR/v18/images/Figura #2.png"
 "$BIN" build "$TMP_DIR/v18" "$TMP_DIR/v18/out.epub" >/dev/null
 INLINE_XHTML=$(unzip -p "$TMP_DIR/v18/out.epub" OEBPS/chap001.xhtml)
 for text in nvalid gap Code code Escape escaped Emphasis before after Bold bold Nested nested Valid final; do
     printf '%s' "$INLINE_XHTML" | grep -q "$text" || { echo "FALLITO: testo inline '$text' perso." >&2; exit 1; }
 done
-[ "$(printf '%s' "$INLINE_XHTML" | grep -o '<figure>' | wc -l)" -eq 1 ] || { echo "FALLITO: riferimenti inline non validi estratti come immagini." >&2; exit 1; }
+FIGURE_COUNT=$(printf '%s' "$INLINE_XHTML" | grep -o '<figure>' | wc -l)
+[ "$FIGURE_COUNT" -ge 4 ] || { echo "FALLITO: conteggio immagini inline inatteso: $FIGURE_COUNT (minimo 4)." >&2; exit 1; }
+printf '%s' "$INLINE_XHTML" | grep -Fq '![esempio](images/1.png) poi' || { echo "FALLITO: prima immagine escaped con dropcap non rimasta letterale." >&2; exit 1; }
+python3 -c 'import re,sys; sys.exit(0 if re.search(r"poi.*?<figure>.*?src=\"images/1.png\"", sys.argv[1], re.S) else 1)' "$INLINE_XHTML" || { echo "FALLITO: seconda immagine reale dopo escape non convertita." >&2; exit 1; }
 printf '%s' "$INLINE_XHTML" | grep -q 'src="images/2.png"' || { echo "FALLITO: prefisso ./images/ non normalizzato." >&2; exit 1; }
+printf '%s' "$INLINE_XHTML" | grep -Fq "La stazione [foto d'archivio]" || { echo "FALLITO: caption con parentesi quadre annidate." >&2; exit 1; }
+printf '%s' "$INLINE_XHTML" | grep -q 'La stazione ] est' || { echo "FALLITO: bracket escaped in caption." >&2; exit 1; }
+printf '%s' "$INLINE_XHTML" | grep -q 'src="images/Figura%20%232.png"' || { echo "FALLITO: URL inline con # non percent-encoded." >&2; exit 1; }
+OPF_IMAGES=$(unzip -p "$TMP_DIR/v18/out.epub" OEBPS/content.opf)
+printf '%s' "$OPF_IMAGES" | grep -q 'href="images/Figura%20%232.png"' || { echo "FALLITO: href del manifest EPUB non percent-encoded." >&2; exit 1; }
+"$BIN" build-print "$TMP_DIR/v18" "$TMP_DIR/v18/print" >/dev/null
+INLINE_PRINT=$(<"$TMP_DIR/v18/print/print.html")
+printf '%s' "$INLINE_PRINT" | grep -q 'src="images/Figura%20%232.png"' || { echo "FALLITO: URL HTML stampa con # non percent-encoded." >&2; exit 1; }
+printf '%s' "$INLINE_PRINT" | grep -Fq '![didascalia](images/1.png)' || { echo "FALLITO: \![...] escaped è stata convertita in figura o link." >&2; exit 1; }
+printf '%s' "$INLINE_XHTML" | grep -q '<strong>forte</strong>' || { echo "FALLITO: enfasi forte annidata non renderizzata." >&2; exit 1; }
+unzip -l "$TMP_DIR/v18/out.epub" | grep -q 'OEBPS/images/1.png' || { echo "FALLITO: immagine PNG non inclusa nell'EPUB." >&2; exit 1; }
+# La modalità smallcaps applica una trasformazione al primo paragrafo: un'immagine escapata deve restare testo, non diventare link.
+sed 's/opening: dropcap/opening: smallcaps/' "$TMP_DIR/v18/book.yaml" > "$TMP_DIR/v18/book.yaml.new"
+mv "$TMP_DIR/v18/book.yaml.new" "$TMP_DIR/v18/book.yaml"
+"$BIN" build "$TMP_DIR/v18" "$TMP_DIR/v18/out.epub" >/dev/null
+INLINE_XHTML=$(unzip -p "$TMP_DIR/v18/out.epub" OEBPS/chap001.xhtml)
+printf '%s' "$INLINE_XHTML" | grep -Fq '![esempio]' || { echo "FALLITO: immagine escaped del primo paragrafo smallcaps non letterale." >&2; exit 1; }
+if printf '%s' "$INLINE_XHTML" | grep -Fq '<a href="images/1.png">esempio'; then echo "FALLITO: immagine escaped smallcaps diventata link." >&2; exit 1; fi
 
 # Regression: i nomi dei capitoli non devono classificare per sottostringa.
 mkdir -p "$TMP_DIR/v20"
@@ -804,6 +832,20 @@ LONG_NAME=$(printf '%0240d' 0).epub
 [ -s "$TMP_DIR/v19/$LONG_NAME" ] || { echo "FALLITO: nome EPUB lungo." >&2; exit 1; }
 echo "  ✔ immagine inline/testo conservati e sostituzione EPUB atomica verificata."
 
+# Regressione sintetica per caption Vellum-like con ] e risorsa PNG in EPUB.
+mkdir -p "$TMP_DIR/v21/images"
+printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lN8AAAAASUVORK5CYII=' | base64 -d > "$TMP_DIR/v21/images/picture.png"
+printf 'title: Vellum sintetico\nauthor: Test\nchapters:\n- file: c.md\n  title: Figura\n' > "$TMP_DIR/v21/book.yaml"
+cat > "$TMP_DIR/v21/c.md" <<'EOF'
+![Testo \] didascalia](images/picture.png)
+EOF
+"$BIN" build "$TMP_DIR/v21" "$TMP_DIR/v21/out.epub" >/dev/null
+VELLUM_LIKE_XHTML=$(unzip -p "$TMP_DIR/v21/out.epub" OEBPS/chap001.xhtml)
+printf '%s' "$VELLUM_LIKE_XHTML" | grep -Fq 'Testo ] didascalia' || { echo "FALLITO: didascalia con ] persa in EPUB." >&2; exit 1; }
+unzip -l "$TMP_DIR/v21/out.epub" | grep -q 'OEBPS/images/picture.png' || { echo "FALLITO: PNG non incluso nell'EPUB." >&2; exit 1; }
+echo "  ✔ EPUB sintetico conserva figura, PNG e didascalia con ]."
+python3 tests/test_vellum_caption_roundtrip.py "$BIN_ABS"
+
 mkdir -p "$TMP_DIR/v20"
 printf 'title: Anonimo\nauthor: "  "\nchapters:\n- file: c.md\n  title: C\n' > "$TMP_DIR/v20/book.yaml"
 printf 'Testo.\n' > "$TMP_DIR/v20/c.md"
@@ -814,6 +856,20 @@ if grep -q 'dc:creator' <<<"$OPF"; then
     echo "FALLITO: dc:creator presente senza autore." >&2; exit 1
 fi
 echo "  ✔ autore vuoto: nessun dc:creator nell'OPF."
+
+# GUI and CLI must retain explicit dedication semantics despite YAML comments.
+mkdir -p "$TMP_DIR/v21"
+cat > "$TMP_DIR/v21/book.yaml" <<'EOF'
+title: Dedica
+author: Test
+chapters:
+- file: c.md
+  title: Dedica # titolo
+  type: dedication # due persone
+EOF
+printf 'A chi voglio bene.\n' > "$TMP_DIR/v21/c.md"
+"$BIN" build-print "$TMP_DIR/v21" "$TMP_DIR/v21/print" >/dev/null
+grep -q 'class="dedication"' "$TMP_DIR/v21/print/print.html" || { echo "FALLITO: CLI ha perso type: dedication con commento YAML." >&2; exit 1; }
 
 echo "=========================================================="
 echo " TUTTI I TEST DELLA CLI PUBCRAFT SONO STATI SUPERATI CON SUCCESSO! "

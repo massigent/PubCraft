@@ -263,7 +263,8 @@ func renderPrintCoreMeasured(vDir string, b *Book, trim string, pages int, bleed
 		p := filepath.Join(outDir, ".pubcraft-pagemap.json")
 		return p, os.WriteFile(p, data, 0600)
 	}
-	if wantNums && len(used) > 0 {
+	needsPageMap := wantNums || (b != nil && (b.ChapterStart == "right" || b.FrontMatterNumbers == "roman"))
+	if needsPageMap && len(used) > 0 {
 		mapFile, err = writeMapFile(used)
 		if err != nil {
 			return
@@ -344,7 +345,7 @@ func renderPrintCoreMeasured(vDir string, b *Book, trim string, pages int, bleed
 	// errore esplicito invece di pubblicare numeri/pagine bianche errati.
 	// I libri senza chapterstart right seguono invariati il flusso converge
 	// qui sotto (stesse passate di prima).
-	rightMode := wantNums && b != nil && b.ChapterStart == "right"
+	rightMode := b != nil && b.ChapterStart == "right"
 	if rightMode && allowProbe {
 		rightMapFile := ""
 		renderOnce := func(requested int, mode string) (int, string, error) {

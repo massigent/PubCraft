@@ -389,7 +389,20 @@ static int check_inline_markdown(void) {
         {"2 * 3 * 4", "2 * 3 * 4"},
         {"a ** b ** c", "a ** b ** c"},
         {"a __ b __ c", "a __ b __ c"},
-        {"*uno* e **due** e ***tre***", "<em>uno</em> e <strong>due</strong> e <strong><em>tre</em></strong>"},
+        {"*uno* e **due** e ***tre***", "<em>uno</em> e <strong>due</strong> e <em><strong>tre</strong></em>"},
+        {"*prima **forte** dopo*", "<em>prima <strong>forte</strong> dopo</em>"},
+        {"\\![esempio](images/x.png)", "![esempio](images/x.png)"},
+        {"_a __b__ c_", "<em>a <strong>b</strong> c</em>"},
+        {"****", "****"},
+        {"*a **b** c*", "<em>a <strong>b</strong> c</em>"},
+        {"*uno***due**", "<em>uno</em><strong>due</strong>"},
+        {"_nome_file__", "<em>nome_file</em>_"},
+        {"_hello__", "<em>hello</em>_"},
+        {"_a_b__ dopo", "<em>a_b</em>_ dopo"},
+        {"*a **b***", "<em>a <strong>b</strong></em>"},
+        {"_a __b___", "<em>a <strong>b</strong></em>"},
+        {"***a** b*", "<em><strong>a</strong> b</em>"},
+        {"**a *b***", "<strong>a <em>b</em></strong>"},
         {"*2 * 3*", "<em>2 * 3</em>"},
         {"*a \\* b*", "<em>a * b</em>"},
         {"*a `*` b*", "<em>a <code>*</code> b</em>"},
@@ -401,6 +414,9 @@ static int check_inline_markdown(void) {
         {"C:\\cartella \\\\ fine\\", "C:\\cartella \\ fine\\"},
     };
     int before = failures;
+    char windows_template[] = "C:\\LibriXXXXXX\\.pc-XXXXXX";
+    CHECK(pc_temp_template_suffix(windows_template) == windows_template + strlen(windows_template) - 6,
+          "placeholder temporaneo Windows deve essere il suffisso XXXXXX");
     for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
         FILE *f = tmpfile();
         CHECK(f != NULL, "tmpfile");
@@ -422,6 +438,18 @@ static int check_inline_markdown(void) {
         got[fread(got, 1, sizeof got - 1, sc)] = 0;
         fclose(sc);
         CHECK(strstr(got, "`\\*`") && !strstr(got, "` \\*"), "smallcaps: %s", got);
+    }
+
+    char *caption_md = NULL;
+    size_t caption_len = 0;
+    FILE *caption_out = open_memstream(&caption_md, &caption_len);
+    CHECK(caption_out != NULL, "open_memstream caption");
+    if (caption_out) {
+        fprint_md_image_caption(caption_out, "Testo ] didascalia");
+        fclose(caption_out);
+        CHECK(caption_md && !strcmp(caption_md, "Testo \\] didascalia"),
+              "export-md deve escapare ] nella caption immagine: %s", caption_md ? caption_md : "(null)");
+        free(caption_md);
     }
 
     /* percorsi immagine: parentesi, ".." nel nome, titolo */

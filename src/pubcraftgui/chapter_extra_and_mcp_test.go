@@ -41,21 +41,80 @@ func TestChapterExtraFieldsSurviveRewrite(t *testing.T) {
 	}
 }
 
+func TestChapterTypeCommentSurvivesGUIRewrite(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "book.yaml")
+	src := "title: T\nchapters:\n- file: c.md\n  title: Dedica # annotazione\n  type: dedication # due persone\n"
+	if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := parseBookYAML(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Chapters[0].Type != "dedication" {
+		t.Fatalf("tipo iniziale letto male: %q", b.Chapters[0].Type)
+	}
+	b.Title = "Titolo aggiornato"
+	if err := writeBookYAMLAt(p, b); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := parseBookYAML(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Chapters[0].Type != "dedication" {
+		t.Fatalf("la riscrittura GUI ha perso type: dedication: %#v", reloaded.Chapters[0])
+	}
+}
+
+func TestTopLevelTaggedExtraFieldSurvivesRewrite(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "book.yaml")
+	src := "title: T\nperson: !<tag:example.org,2026:person> Anna\nchapters:\n- file: c.md\n  title: C\n"
+	if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := parseBookYAML(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeBookYAMLAt(p, b); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "person: !<tag:example.org,2026:person> Anna") {
+		t.Fatalf("tag YAML perso durante la riscrittura:\n%s", got)
+	}
+}
+
 func TestMCPNotificationsAndExportSchema(t *testing.T) {
 	var buf bytes.Buffer
 	w := bufio.NewWriter(&buf)
 	for _, m := range []string{"notifications/cancelled", "notifications/initialized", "sconosciuto"} {
-		handleMCPRequest(w, &mcpRequest{JSONRPC: "2.0", Method: m})
+		handleMCPRequest(w, &mcpRequest{JSONRPC: "2.0", Method: m, MethodPresent: true})
 	}
 	if buf.Len() != 0 {
 		t.Fatalf("risposta a una notifica: %s", buf.String())
 	}
-	handleMCPRequest(w, &mcpRequest{JSONRPC: "2.0"})
-	if !strings.Contains(buf.String(), "-32600") {
-		t.Fatalf("richiesta senza method: %q", buf.String())
+	// Ingresso JSON newline-delimited reale: method vuoto con id assente è
+	// una notifica senza risposta; method proprio assente è richiesta malformata.
+	processMCPJSONLine(w, []byte(`{"jsonrpc":"2.0","method":""}`))
+	if buf.Len() != 0 {
+		t.Fatalf("risposta alla notifica senza method: %q", buf.String())
+	}
+	processMCPJSONLine(w, []byte(`{"jsonrpc":"2.0"}`))
+	if !strings.Contains(buf.String(), `"code":-32600`) || !strings.Contains(buf.String(), `"id":null`) {
+		t.Fatalf("richiesta JSON senza method: attesa risposta -32600 id:null, ottenuto %q", buf.String())
 	}
 	buf.Reset()
-	handleMCPRequest(w, &mcpRequest{JSONRPC: "2.0", ID: 1, Method: "tools/list"})
+	processMCPJSONLine(w, []byte(`{"jsonrpc":"2.0","id":9}`))
+	if !strings.Contains(buf.String(), `"code":-32600`) || !strings.Contains(buf.String(), `"id":9`) {
+		t.Fatalf("richiesta JSON con id e senza method: %q", buf.String())
+	}
+	buf.Reset()
+	handleMCPRequest(w, &mcpRequest{JSONRPC: "2.0", ID: 1, Method: "tools/list", MethodPresent: true})
 	var resp struct {
 		Result struct {
 			Tools []struct {

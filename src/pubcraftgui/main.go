@@ -535,18 +535,20 @@ func parseBookYAML(path string) (*Book, error) {
 	for i := range b.Chapters {
 		ch := &b.Chapters[i]
 		var fmTitle, fmType string
+		var fmTitleSet bool
 		if ch.Title == "" || ch.Type == "" {
 			if p, err := containedFile(filepath.Dir(path), ch.File, true); err == nil {
 				if data, err := os.ReadFile(p); err == nil {
 					if head, _, ok := splitFrontmatter(stripBOM(string(data))); ok {
 						for _, line := range strings.Split(head, "\n")[1:] {
-							if k, v, ok := cutKV(strings.TrimSpace(line)); ok {
-								switch k {
-								case "title":
-									fmTitle = strings.Trim(v, `"'`)
-								case "type":
-									fmType = strings.Trim(v, `"'`)
-								}
+							// Come load_vault in C: le chiavi sono riconosciute solo
+							// all'inizio della riga e senza spazi prima di ':'.
+							switch {
+							case strings.HasPrefix(line, "title:"):
+								fmTitle, _ = frontmatterScalar(line[len("title:"):])
+								fmTitleSet = true
+							case strings.HasPrefix(line, "type:"):
+								fmType, _ = frontmatterScalar(line[len("type:"):])
 							}
 						}
 					}
@@ -555,7 +557,7 @@ func parseBookYAML(path string) (*Book, error) {
 		}
 		if ch.Title == "" {
 			ch.Title = fmTitle
-			if ch.Title == "" {
+			if ch.Title == "" && !fmTitleSet {
 				ext := filepath.Ext(ch.File)
 				ch.Title = strings.TrimSuffix(ch.File, ext)
 			}
@@ -785,6 +787,15 @@ func writeBookYAMLAtLocked(p string, b *Book) error {
 }
 
 func cutKV(s string) (string, string, bool) {
+	k, v, ok := cutKVRaw(s)
+	if !ok {
+		return "", "", false
+	}
+	return k, cleanYAMLVal(v), true
+}
+
+// cutKVRaw splits only at the first colon without decoding the value.
+func cutKVRaw(s string) (string, string, bool) {
 	i := strings.Index(s, ":")
 	if i < 0 {
 		return "", "", false
@@ -793,7 +804,7 @@ func cutKV(s string) (string, string, bool) {
 	if k == "" {
 		return "", "", false
 	}
-	return k, cleanYAMLVal(s[i+1:]), true
+	return k, strings.TrimSpace(s[i+1:]), true
 }
 
 func extractMarkdownTitle(path, fallbackFileName string) string {
