@@ -4,6 +4,7 @@
 
 ## Please check before updating an existing book
 
+- **If you write `book.yaml` by hand without `type:`**, a long title such as “Dedica in memoria di…” or “Epigrafe di apertura” is now an ordinary chapter: add `type: dedication` or `type: epigraph`. Books saved by the app already record it.
 - **Look at the `type:` lines in `book.yaml`.** Earlier versions may have saved a wrong type (for example `dedication` on an ordinary chapter). This update does not rewrite a type that is already there.
 - **Page numbers change** for books that use both `frontmatternumbers: roman` and `chapterstart: right`. Check any index or cross-reference typed by hand.
 - Asterisks and backslashes may render differently from beta.1: preview the book once.
@@ -63,6 +64,7 @@
 
 ## Da controllare prima di aggiornare un libro esistente
 
+- **Se scrivi `book.yaml` a mano senza `type:`**, un titolo lungo come «Dedica in memoria di…» o «Epigrafe di apertura» ora è un capitolo normale: aggiungi `type: dedication` o `type: epigraph`. I libri salvati dall'app lo registrano già.
 - **Guarda le righe `type:` in `book.yaml`.** Le versioni precedenti possono aver salvato un tipo sbagliato (per esempio `dedication` su un capitolo normale). Questo aggiornamento non riscrive un tipo già presente.
 - **I numeri di pagina cambiano** nei libri che usano insieme `frontmatternumbers: roman` e `chapterstart: right`. Ricontrolla indici analitici e rimandi scritti a mano.
 - Asterischi e barre rovesciate possono apparire diversi rispetto alla beta 1: rivedi l'anteprima una volta.

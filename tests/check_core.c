@@ -472,7 +472,7 @@ static int check_inline_markdown(void) {
                      "2 * 3 file_name ![d](images/c.png \"Un titolo... (v)\") fine\n\n"
                      "![](images/a\\(1\\).png)\n\n![](<images/a(1).png>)\n\n"
                      "![](images/c.png (Titolo))\n\n*uno *due ![](images/c.png)\n\n"
-                     "![](images/../images/c.png)\n";
+                     "![](images/../images/c.png)\n\n![Cartella C:\\](images/c.png) e [altro](u)\n";
     write_file(p, md, strlen(md));
     Book bk;
     CHECK(load_vault(tmp, &bk) == 0, "load_vault immagini");
@@ -484,7 +484,7 @@ static int check_inline_markdown(void) {
             if (sg->type == SEG_IMAGE) img++;
             if (sg->type == SEG_TEXT && sg->text && strstr(sg->text, "/../")) dotdot = 1;
         }
-        CHECK(img == 7, "immagini riconosciute: %d (attese 7)", img);
+        CHECK(img == 8, "immagini riconosciute: %d (attese 8)", img);
         CHECK(dotdot, "il componente '..' deve restare rifiutato");
     }
     rm_rf_path(tmp);

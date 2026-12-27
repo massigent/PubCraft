@@ -5407,17 +5407,22 @@ static int add_inline_image_segments(Chapter *c, const char *vdir, const char *l
         size_t escapes = 0;
         for (const char *p = im; p > line && p[-1] == '\\'; p--) escapes++;
         if ((escapes & 1) || inline_image_in_span(line, im)) { search = im + 2; continue; }
-        const char *cb = im + 2;
+        const char *cb = im + 2, *slash_close = NULL;
         int brackets = 0;
         for (; *cb; cb++) {
-            if (md_is_escape(cb)) { cb++; continue; }
+            if (md_is_escape(cb)) {
+                /* "C:\](x.png)": se non c'e' altra chiusura, la barra e' testo */
+                if (!slash_close && !brackets && cb[1] == ']' && cb[2] == '(') slash_close = cb + 1;
+                cb++;
+                continue;
+            }
             if (*cb == '[') brackets++;
             else if (*cb == ']') {
                 if (!brackets) break;
                 brackets--;
             }
         }
-        if (!*cb) cb = NULL;
+        if (!*cb) cb = slash_close;
         const char *op = cb && cb[1] == '(' ? cb + 1 : NULL;
         const char *cl = op ? image_dest_close(op) : NULL;
         const char *nested = strstr(im + 2, "![");
