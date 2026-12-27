@@ -12,12 +12,14 @@
 
 ### Your text and files
 
-- **Chapter titles no longer change the chapter type by accident.** A title such as “Una vita dedicata al mare” was taken for a dedication and disappeared from the printed book. The type is now inferred only from a whole title or file name, and `book.yaml` always records it.
+- **Chapter titles no longer change the chapter type by accident.** A title such as “Una vita dedicata al mare” was taken for a dedication and disappeared from the printed book. The type is now inferred only from the section name, as a whole title or file name or at its start, and `book.yaml` always records it.
 - **Images in the middle of a line are exported**, and text on the same line as an image is no longer lost.
 - **A failed EPUB export keeps the previous EPUB.** The new file replaces the old one only on success.
 - **Your own chapter keys** in `book.yaml` (for example `pov:`) survive saving.
 - Chapter titles and types read from a chapter's front matter are the same in the app and in the command line, and image captions containing brackets no longer drop the picture.
 - Image files with `#` or spaces in their name display correctly.
+- Fixed a crash when importing a Vellum book that contains images.
+- Titles that begin with a section name (“Dedica a…”, “Prefazione…”) are recognised as that section.
 - A damaged `.vellum` file no longer crashes PubCraft.
 
 ### Markdown
@@ -69,12 +71,14 @@
 
 ### Testo e file
 
-- **Un titolo non cambia più per sbaglio il tipo di capitolo.** Un titolo come «Una vita dedicata al mare» veniva preso per una dedica e spariva dal libro stampato. Ora il tipo si deduce solo da un titolo o nome file intero, e `book.yaml` lo registra sempre.
+- **Un titolo non cambia più per sbaglio il tipo di capitolo.** Un titolo come «Una vita dedicata al mare» veniva preso per una dedica e spariva dal libro stampato. Ora il tipo si deduce solo dal nome della sezione, come titolo o nome file intero o all'inizio, e `book.yaml` lo registra sempre.
 - **Le immagini a metà riga vengono esportate**, e il testo sulla stessa riga di un'immagine non si perde più.
 - **Un'esportazione EPUB fallita conserva l'EPUB precedente.** Il nuovo file sostituisce il vecchio solo se tutto va a buon fine.
 - **Le chiavi personali dei capitoli** in `book.yaml` (per esempio `pov:`) restano dopo il salvataggio.
 - Titoli e tipi letti dal frontmatter di un capitolo sono gli stessi nell'app e da riga di comando, e le didascalie con parentesi quadre non fanno più sparire l'immagine.
 - Le immagini con `#` o spazi nel nome del file si vedono correttamente.
+- Corretto un arresto improvviso nell'importazione di un libro Vellum con immagini.
+- I titoli che iniziano con il nome di una sezione («Dedica a…», «Prefazione…») vengono riconosciuti come quella sezione.
 - Un file `.vellum` danneggiato non fa più chiudere PubCraft.
 
 ### Markdown

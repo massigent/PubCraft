@@ -111,7 +111,8 @@ func processMCPJSONLine(w *bufio.Writer, line []byte) {
 		sendMCPError(w, nil, -32600, "Richiesta non valida")
 		return
 	}
-	_, req.MethodPresent = fields["method"]
+	method, present := fields["method"]
+	req.MethodPresent = present && string(method) != "null"
 	handleMCPRequest(w, &req)
 }
 

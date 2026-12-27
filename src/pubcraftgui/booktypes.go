@@ -81,7 +81,30 @@ func chapterFileName(file string) string {
 	return base
 }
 
-// inferChapterType matches normalized full names only, in title or file base.
+var chapterTypePrefixes = []struct{ typ, name string }{
+	{"preface", "prefazione"},
+	{"preface", "preface"},
+	{"preface", "foreword"},
+	{"prologue", "prologo"},
+	{"prologue", "prologue"},
+	{"epilogue", "epilogo"},
+	{"epilogue", "epilogue"},
+	{"acknowledgments", "ringraziamenti"},
+	{"acknowledgments", "acknowledgments"},
+	{"acknowledgments", "acknowledgements"},
+	{"dedication", "dedica a"},
+	{"dedication", "dedica ai"},
+	{"dedication", "dedica al"},
+	{"dedication", "dedica alla"},
+	{"dedication", "dedica alle"},
+	{"dedication", "dedica agli"},
+	{"dedication", "dedica per"},
+	{"dedication", "dedication to"},
+	{"dedication", "dedication for"},
+}
+
+// inferChapterType matches normalized full names, then the listed leading
+// phrases, in title or file base.
 func inferChapterType(file, title string) string {
 	fileName := normalizeChapterName(chapterFileName(file))
 	titleName := normalizeChapterName(title)
@@ -90,6 +113,12 @@ func inferChapterType(file, title string) string {
 			if fileName == name || titleName == name {
 				return typ
 			}
+		}
+	}
+	// Titoli lunghi che iniziano con il nome della sezione.
+	for _, p := range chapterTypePrefixes {
+		if strings.HasPrefix(fileName, p.name+" ") || strings.HasPrefix(titleName, p.name+" ") {
+			return p.typ
 		}
 	}
 	return "chapter"

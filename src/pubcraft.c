@@ -1360,8 +1360,10 @@ static char *find_image_file(const char *imgd, const char *key) {
     struct dirent *e;
     while ((e = readdir(d))) {
         if (!strncmp(e->d_name, key, kl) && e->d_name[kl] == '-') {
+            /* copiare prima di closedir: e->d_name vive nel DIR */
+            char *found = dupstr(e->d_name);
             closedir(d);
-            return dupstr(e->d_name);
+            return found;
         }
     }
     closedir(d);
@@ -1525,9 +1527,10 @@ static void fprint_url_path(FILE *f, const char *s) {
 #define MD_INLINE_LINKS 1u /* rendi [testo](url) come <a href> */
 #define MD_INLINE_PLAIN 2u /* nessun tag: solo testo, con le etichette dei link */
 
-/* "\\x" con x punteggiatura ASCII vale il carattere x, senza significato. */
+/* "\\x" con x segno Markdown vale il carattere x, senza significato. La barra
+ * davanti a un'altra barra o ad altro resta testo: "\\\\server" non cambia. */
 static int md_is_escape(const char *p) {
-    return p[0] == '\\' && (unsigned char)p[1] < 0x80 && ispunct((unsigned char)p[1]);
+    return p[0] == '\\' && p[1] && strchr("*_`[]()!#<>", p[1]);
 }
 
 /* Prima occorrenza non escapata di c. */
@@ -1623,8 +1626,15 @@ static size_t md_atom_len(const char *p) {
 }
 
 static int md_space_at(const char *p) {
-    return !*p || isspace((unsigned char)*p) ||
-           ((unsigned char)p[0] == 0xC2 && (unsigned char)p[1] == 0xA0);
+    const unsigned char *u = (const unsigned char *)p;
+    if (!u[0] || isspace(u[0])) return 1;
+    /* spazi Unicode, compresi quelli stretti della tipografia francese */
+    if (u[0] == 0xC2) return u[1] == 0xA0;
+    if (u[0] == 0xE1) return u[1] == 0x9A && u[2] == 0x80;
+    if (u[0] == 0xE3) return u[1] == 0x80 && u[2] == 0x80;
+    if (u[0] != 0xE2) return 0;
+    if (u[1] == 0x80) return (u[2] >= 0x80 && u[2] <= 0x8A) || u[2] == 0xAF;
+    return u[1] == 0x81 && u[2] == 0x9F;
 }
 
 static void md_classify(const char *s, MdDelim *d) {
@@ -5233,6 +5243,28 @@ static const ChapterTypeName chapter_type_names[] = {
     {"preface", "prefazione"}, {"preface", "preface"}, {"preface", "foreword"},
 };
 
+static const struct { const char *type, *name; } chapter_type_prefixes[] = {
+    {"preface", "prefazione"},
+    {"preface", "preface"},
+    {"preface", "foreword"},
+    {"prologue", "prologo"},
+    {"prologue", "prologue"},
+    {"epilogue", "epilogo"},
+    {"epilogue", "epilogue"},
+    {"acknowledgments", "ringraziamenti"},
+    {"acknowledgments", "acknowledgments"},
+    {"acknowledgments", "acknowledgements"},
+    {"dedication", "dedica a"},
+    {"dedication", "dedica ai"},
+    {"dedication", "dedica al"},
+    {"dedication", "dedica alla"},
+    {"dedication", "dedica alle"},
+    {"dedication", "dedica agli"},
+    {"dedication", "dedica per"},
+    {"dedication", "dedication to"},
+    {"dedication", "dedication for"},
+};
+
 static const char *infer_chapter_type(const char *file, const char *title) {
     char file_name[PATH_MAX], title_name[PATH_MAX];
     chapter_file_name(file, file_name, sizeof file_name);
@@ -5240,6 +5272,15 @@ static const char *infer_chapter_type(const char *file, const char *title) {
     for (size_t i = 0; i < sizeof chapter_type_names / sizeof chapter_type_names[0]; i++)
         if (!strcmp(file_name, chapter_type_names[i].name) || !strcmp(title_name, chapter_type_names[i].name))
             return chapter_type_names[i].type;
+    /* Titoli lunghi che iniziano con il nome della sezione ("Prefazione
+     * all'edizione italiana", "Dedica a mia madre"). */
+    for (size_t i = 0; i < sizeof chapter_type_prefixes / sizeof chapter_type_prefixes[0]; i++) {
+        const char *name = chapter_type_prefixes[i].name;
+        size_t n = strlen(name);
+        if ((!strncmp(file_name, name, n) && file_name[n] == ' ') ||
+            (!strncmp(title_name, name, n) && title_name[n] == ' '))
+            return chapter_type_prefixes[i].type;
+    }
     return "chapter";
 }
 

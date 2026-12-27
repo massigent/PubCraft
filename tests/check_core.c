@@ -411,7 +411,9 @@ static int check_inline_markdown(void) {
         {"l\xE2\x80\x99*\"b\"*, *fine.*\xC2\xBB", "l\xE2\x80\x99<em>&quot;b&quot;</em>, <em>fine.</em>\xC2\xBB"},
         {"\\[non un link\\](x)", "[non un link](x)"},
         {"[a\\]b](u\\_v)", "<a href=\"u_v\">a]b</a>"},
-        {"C:\\cartella \\\\ fine\\", "C:\\cartella \\ fine\\"},
+        {"C:\\cartella \\\\ fine\\", "C:\\cartella \\\\ fine\\"},
+        {"\\\\server\\condivisione.", "\\\\server\\condivisione."},
+        {"\xC2\xAB\xE2\x80\xAF*Attention !*\xE2\x80\xAF\xC2\xBB", "\xC2\xAB\xE2\x80\xAF<em>Attention !</em>\xE2\x80\xAF\xC2\xBB"},
     };
     int before = failures;
     char windows_template[] = "C:\\LibriXXXXXX\\.pc-XXXXXX";

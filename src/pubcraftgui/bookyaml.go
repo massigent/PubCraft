@@ -340,7 +340,8 @@ func isVaultChapterName(name string) bool {
 func yamlExplicitTag(node *yaml.Node) string {
 	tag := node.ShortTag()
 	if strings.HasPrefix(tag, "!") {
-		return tag
+		// Tag locale: il percent-encoding va ripristinato allo stesso modo.
+		return strings.NewReplacer("%", "%25", " ", "%20").Replace(tag)
 	}
 	// yaml.v3 espone i tag URI dopo percent-decoding; un URI verbatim YAML
 	// deve ri-escapare almeno '%' e gli spazi, altrimenti il testo scritto
