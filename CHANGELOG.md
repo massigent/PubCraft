@@ -2,15 +2,15 @@
 
 PubCraft is pre-release software. Entries describe changes relative to the previous public tag, not a promise of distributor certification or perfect conversion of every manuscript.
 
-## [1.0.0-beta.3] — candidate, validation in progress
+## [1.0.0-beta.3]
 
 ### Added — native macOS editor window
 
 - `PubCraft.app` hosts the existing editor in a native AppKit/WKWebView window, with app menus, project-open routing, secondary windows, native download handling, and startup/close error handling.
 - The launcher/GUI child lifecycle and resident editor smoke checks were strengthened. Universal 2 architecture, signatures, and macOS 13 deployment checks remain mandatory.
-- This candidate is not validated yet: native Intel and Apple Silicon CI and manual Mac checks are pending. There are no beta.3 release downloads yet.
+- Linux, Fedora, Windows and Universal macOS packages are built and tested in CI; native Intel and Apple Silicon jobs test the same macOS package set.
 
-Full bilingual details: [beta.3 candidate notes](RELEASE_NOTES_1.0.0-beta.3.md).
+Full bilingual details: [beta.3 notes](RELEASE_NOTES_1.0.0-beta.3.md).
 
 ## [1.0.0-beta.2]
 

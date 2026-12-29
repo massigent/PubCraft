@@ -9,27 +9,25 @@ PubCraft è gratuito e open source: editor locale nel browser, compilatore CLI i
 [![CI](https://github.com/massigent/PubCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/massigent/PubCraft/actions/workflows/ci.yml)
 [![Licenza MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Ultima release pubblicata: 1.0.0-beta.2 — seconda beta. Software beta, non una release definitiva.**
+**Ultima release pubblicata: 1.0.0-beta.3 — finestra macOS nativa. Software beta, non una release definitiva.**
 
-**Candidata in validazione:** la beta 3 introduce una finestra macOS nativa. Le [note candidate](RELEASE_NOTES_1.0.0-beta.3.md) sono disponibili; i download della candidata non sono pubblicati e la beta 2 resta l'ultimo download pubblico finché non passano tutti i gate.
-
-### Download (1.0.0-beta.2)
+### Download (1.0.0-beta.3)
 
 | Sistema | Download |
 | --- | --- |
-| **macOS Universal (Intel + Apple Silicon)** | **[ZIP di PubCraft.app](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2-macos-universal.app.zip)** · [App DMG](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2.dmg) · [Installer PKG](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2.pkg) · [Strumenti portatili](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2-macos.tar.gz) |
-| Windows x64 | [Installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-Setup-1.0.0-beta.2.exe) · [ZIP portatile](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2-windows-x64.zip) |
-| Linux x64 | [AppImage](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2-x86_64.AppImage) · [Debian/Ubuntu](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2-linux-amd64.deb) · [Fedora (.rpm)](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2-fedora-x86_64.rpm) · [Archivio portatile](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/PubCraft-1.0.0-beta.2-linux-x64.tar.gz) |
+| **macOS Universal (Intel + Apple Silicon)** | **[ZIP di PubCraft.app](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-macos-universal.app.zip)** · [App DMG](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3.dmg) · [Installer PKG](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3.pkg) · [Strumenti portatili](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-macos.tar.gz) |
+| Windows x64 | [Installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-Setup-1.0.0-beta.3.exe) · [ZIP portatile](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-windows-x64.zip) |
+| Linux x64 | [AppImage](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-x86_64.AppImage) · [Debian/Ubuntu](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-linux-amd64.deb) · [Fedora (.rpm)](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-fedora-x86_64.rpm) · [Archivio portatile](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-linux-x64.tar.gz) |
 
-[Note e tutti i file](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.2) · [Checksum SHA-256](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.2/checksums-sha256.txt) · [English](README.md) · [Segnala un problema](https://github.com/massigent/PubCraft/issues/new?template=bug_report.md)
+[Note e tutti i file](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.3) · [Checksum SHA-256](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/checksums-sha256.txt) · [English](README.md) · [Segnala un problema](https://github.com/massigent/PubCraft/issues/new?template=bug_report.md)
 
-Release precedente (ripiego): [download e note beta 1](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.1).
+Release precedente (ripiego): [download e note beta 2](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.2).
 
-**Installazione Linux:** usa l'AppImage, il pacchetto Debian/Ubuntu o l'archivio portatile. **Fedora (.rpm):** `sudo dnf install ./PubCraft-1.0.0-beta.2-fedora-x86_64.rpm`.
+**Installazione Linux:** usa l'AppImage, il pacchetto Debian/Ubuntu o l'archivio portatile. **Fedora (.rpm):** `sudo dnf install ./PubCraft-1.0.0-beta.3-fedora-x86_64.rpm`.
 
 **Installazione Mac:** estrai il ZIP e trascina `PubCraft.app` in Applicazioni, oppure usa il DMG come prima. **Richiede macOS 13 Ventura o successivo; Rosetta non serve.** Launcher, compilatore, GUI e helper PDF contengono entrambi i tipi di processore. Chiudi la vecchia app prima di sostituirla.
 
-La beta 2 attualmente collegata apre l'editor nel browser. I sorgenti candidati beta 3 usano una finestra macOS WebKit e un server GUI locale, senza aprire il browser all'avvio. La modifica riguarda solo il pacchetto app: la GUI Mac portatile e i flussi Linux/Windows mantengono il comportamento browser/headless esistente. La generazione PDF richiede ancora un renderer adatto configurato.
+La beta 3 apre l'editor in una finestra macOS WebKit con un server GUI locale, senza aprire il browser all'avvio. La modifica riguarda solo il pacchetto app: la GUI Mac portatile e i flussi Linux/Windows mantengono il comportamento browser/headless esistente. La generazione PDF richiede ancora un renderer adatto configurato.
 
 > **Avviso sicurezza macOS (Gatekeeper / "Sposta nel Cestino"):**  
 > PubCraft è un progetto open source indipendente e gratuito con firma *ad-hoc*. Non disponendo di un certificato a pagamento Apple Developer ($99/anno) né di notarizzazione, al primo avvio macOS (in particolare su Sonoma e Sequoia) potrebbe bloccare l'applicazione mostrando l'avviso allarmante: *"PubCraft è danneggiato e non può essere aperto. Dovresti spostarlo nel Cestino."*  
@@ -47,6 +45,8 @@ L'app ha una firma ad-hoc, non una firma Developer ID/notarizzazione Apple; PKG 
 
 ## Novità
 
+**Beta 3:** `PubCraft.app` apre l'editor in una finestra nativa AppKit/WKWebView, con menu dell'app, apertura progetto nell'istanza già avviata, finestre secondarie, gestione nativa dei download e messaggi per errori di avvio o chiusura. Il processo GUI figlio termina con il launcher. Universal 2 e macOS 13+ restano obbligatori per ogni eseguibile e pacchetto.
+
 **Beta 2:** protegge testo e file: un titolo non cambia più per sbaglio il tipo di capitolo, le immagini a metà riga vengono esportate, un EPUB fallito conserva il precedente, le chiavi personali in `book.yaml` restano, e i numeri di pagina con `frontmatternumbers: roman` + `chapterstart: right` sono corretti. **Prima di aggiornare un libro esistente leggi le [note beta 2](RELEASE_NOTES_1.0.0-beta.2.md).**
 
 **Beta 1 (prima beta):** la prima beta verso la 1.0.0 — più stabile del prototipo alfa, non la versione definitiva. Corregge il selettore di file/cartelle interno (`~` e pulsante Home, cartelle localizzate XDG Scrivania/Documenti/Scaricati, filtro azzerato alla navigazione, pulsante Su verso il genitore reale, cartelle symlink navigabili, Invio nel filtro) e aggiunge un pacchetto ufficiale **Fedora x86_64 RPM** (`sudo dnf install ./PubCraft-1.0.0-beta.1-fedora-x86_64.rpm`).
@@ -63,7 +63,7 @@ L'app ha una firma ad-hoc, non una firma Developer ID/notarizzazione Apple; PKG 
 
 **Incluse dall'alfa 3:** `PubCraft.app` e strumenti Mac Universal 2 (Intel + Apple Silicon nativo, senza Rosetta, macOS 13+ minimo).
 
-Consulta [note candidate beta 3](RELEASE_NOTES_1.0.0-beta.3.md), [note beta 2](RELEASE_NOTES_1.0.0-beta.2.md), [note beta 1](RELEASE_NOTES_1.0.0-beta.1.md), [note alfa 8](RELEASE_NOTES_1.0.0-alpha.8.md), [note alfa 7](RELEASE_NOTES_1.0.0-alpha.7.md), [note alfa 6](RELEASE_NOTES_1.0.0-alpha.6.md), [note alfa 5](RELEASE_NOTES_1.0.0-alpha.5.md), [note alfa 4](RELEASE_NOTES_1.0.0-alpha.4.md), [note alfa 3](RELEASE_NOTES_1.0.0-alpha.3.md), [modifiche complete alfa 2](RELEASE_NOTES_1.0.0-alpha.2.md), [changelog](CHANGELOG.md), [validazione alfa 8](docs/RELEASE_VALIDATION_1.0.0-alpha.8.md), [validazione alfa 7](docs/RELEASE_VALIDATION_1.0.0-alpha.7.md), [validazione alfa 6](docs/RELEASE_VALIDATION_1.0.0-alpha.6.md) e [validazione alfa 5](docs/RELEASE_VALIDATION_1.0.0-alpha.5.md).
+Consulta [note beta 3](RELEASE_NOTES_1.0.0-beta.3.md), [note beta 2](RELEASE_NOTES_1.0.0-beta.2.md), [note beta 1](RELEASE_NOTES_1.0.0-beta.1.md), [note alfa 8](RELEASE_NOTES_1.0.0-alpha.8.md), [note alfa 7](RELEASE_NOTES_1.0.0-alpha.7.md), [note alfa 6](RELEASE_NOTES_1.0.0-alpha.6.md), [note alfa 5](RELEASE_NOTES_1.0.0-alpha.5.md), [note alfa 4](RELEASE_NOTES_1.0.0-alpha.4.md), [note alfa 3](RELEASE_NOTES_1.0.0-alpha.3.md), [modifiche complete alfa 2](RELEASE_NOTES_1.0.0-alpha.2.md), [changelog](CHANGELOG.md), [validazione alfa 8](docs/RELEASE_VALIDATION_1.0.0-alpha.8.md), [validazione alfa 7](docs/RELEASE_VALIDATION_1.0.0-alpha.7.md), [validazione alfa 6](docs/RELEASE_VALIDATION_1.0.0-alpha.6.md) e [validazione alfa 5](docs/RELEASE_VALIDATION_1.0.0-alpha.5.md).
 
 ## Perché PubCraft?
 

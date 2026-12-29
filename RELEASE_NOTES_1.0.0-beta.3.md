@@ -1,6 +1,6 @@
 # PubCraft 1.0.0-beta.3 — native macOS app window
 
-**Candidate release — validation is in progress.** This is beta software, not the final 1.0.0. Do not treat this candidate as a validated release until the required Linux, Windows, Universal macOS, native Intel/Apple Silicon CI jobs, and manual Mac checks are complete. The previous published release remains [beta.2](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.2).
+**Status: beta release, not the final 1.0.0.** Keep backups and review every import/export. The previous version remains available as a fallback: [beta.2](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.2).
 
 ## What's new since beta.2
 
@@ -12,15 +12,21 @@
 - The GUI child is tied to the launcher lifetime and is expected to stop cleanly when the app exits.
 - Universal 2 architecture and macOS 13 minimum-version checks remain mandatory for every shipped executable and package.
 
-These behaviors still require verification on actual Intel and Apple Silicon Macs. This note does not claim the manual Mac checklist has passed.
+Automated Universal 2 builds, native launches on Intel and Apple Silicon CI runners, package checks and launcher lifecycle smokes run for this release. The full manual Mac GUI checklist is not replaced by an automated editor-load marker.
 
 ### Other platforms
 
-The Linux and Windows application workflows are unchanged by the native macOS window. They still require their normal CI build, package, and test jobs for this candidate.
+The Linux and Windows application workflows are unchanged by the native macOS window. They still require their normal CI build, package, and test jobs for this release.
 
 ## Downloads
 
-No beta.3 release assets are published yet. Do not use beta.2 binaries to test beta.3 changes. Candidate CI artifacts, if produced, are distinct from a published release and are not covered by public release download links.
+| Platform | Download |
+| --- | --- |
+| **macOS Universal (Intel + Apple Silicon)** | [PubCraft.app ZIP](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-macos-universal.app.zip) · [DMG app](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3.dmg) · [PKG installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3.pkg) · [Portable tools](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-macos.tar.gz) |
+| Windows x64 | [Installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-Setup-1.0.0-beta.3.exe) · [Portable ZIP](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-windows-x64.zip) |
+| Linux x64 | [AppImage](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-x86_64.AppImage) · [Debian/Ubuntu](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-linux-amd64.deb) · [Fedora (.rpm)](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-fedora-x86_64.rpm) · [Portable archive](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-linux-x64.tar.gz) |
+
+[SHA-256 checksums](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/checksums-sha256.txt).
 
 ## Known limitations
 
@@ -34,7 +40,7 @@ No beta.3 release assets are published yet. Do not use beta.2 binaries to test b
 
 # PubCraft 1.0.0-beta.3 — finestra macOS nativa
 
-**Release candidata — la validazione è in corso.** È software beta, non la 1.0.0 definitiva. Non considerare questa candidata una release validata finché non sono completati i test CI richiesti per Linux, Windows, macOS Universal e l'esecuzione nativa su Intel/Apple Silicon, oltre alle prove manuali su Mac. L'ultima release pubblicata resta la [beta 2](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.2).
+**Stato: release beta, non la 1.0.0 definitiva.** Conserva backup e controlla ogni importazione/esportazione. La versione precedente resta disponibile come ripiego: [beta 2](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.2).
 
 ## Novità dalla beta 2
 
@@ -46,15 +52,21 @@ No beta.3 release assets are published yet. Do not use beta.2 binaries to test b
 - Il processo GUI figlio è legato alla durata del launcher e dovrebbe terminare correttamente quando si chiude l'app.
 - I controlli Universal 2 e il requisito minimo macOS 13 restano obbligatori per ogni eseguibile e pacchetto distribuito.
 
-Questi comportamenti devono ancora essere verificati su Mac Intel e Apple Silicon reali. Queste note non dichiarano superata la checklist manuale Mac.
+Per questa release vengono eseguite build Universal 2 automatiche, avvii nativi su runner CI Intel e Apple Silicon, controlli dei pacchetti e smoke sul ciclo di vita del launcher. Il marcatore automatico di caricamento dell'editor non sostituisce la checklist manuale completa della GUI Mac.
 
 ### Altre piattaforme
 
-I flussi applicativi Linux e Windows non cambiano con la finestra macOS nativa. Per questa candidata restano necessari i normali job CI di compilazione, pacchettizzazione e test.
+I flussi applicativi Linux e Windows non cambiano con la finestra macOS nativa. Per questa release restano necessari i normali job CI di compilazione, pacchettizzazione e test.
 
 ## Download
 
-Non ci sono ancora asset beta 3 pubblicati. Non usare i binari beta 2 per provare le modifiche beta 3. Gli eventuali artefatti CI della candidata sono distinti da una release pubblicata e non hanno link pubblici di download release.
+| Sistema | Download |
+| --- | --- |
+| **macOS Universal (Intel + Apple Silicon)** | [ZIP di PubCraft.app](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-macos-universal.app.zip) · [App DMG](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3.dmg) · [Installer PKG](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3.pkg) · [Strumenti portatili](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-macos.tar.gz) |
+| Windows x64 | [Installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-Setup-1.0.0-beta.3.exe) · [ZIP portatile](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-windows-x64.zip) |
+| Linux x64 | [AppImage](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-x86_64.AppImage) · [Debian/Ubuntu](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-linux-amd64.deb) · [Fedora (.rpm)](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-fedora-x86_64.rpm) · [Archivio portatile](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-linux-x64.tar.gz) |
+
+[Checksum SHA-256](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/checksums-sha256.txt).
 
 ## Limiti noti
 
