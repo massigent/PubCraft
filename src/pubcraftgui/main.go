@@ -6893,7 +6893,8 @@ func main() {
 	// Indirizzo di ascolto: di default solo localhost (App locale).
 	// Per un server: PUBCRAFTGUI_LISTEN=0.0.0.0:8080 (vedi README, sezione server).
 	listenAddr := os.Getenv("PUBCRAFTGUI_LISTEN")
-	if listenAddr == "" {
+	launcherChild := os.Getenv("PUBCRAFTGUI_LAUNCHER_CHILD") == "1"
+	if launcherChild || listenAddr == "" {
 		listenAddr = "127.0.0.1:0"
 	}
 	cleanOrphanedPreviewDirs()
@@ -7062,7 +7063,7 @@ func main() {
 		time.Sleep(400 * time.Millisecond)
 		// Apriamo il browser solo per ascolti locali (su un server remoto
 		// non c'è nessuna interfaccia grafica: apri l'URL nel tuo browser).
-		if isLocalListen(ln.Addr().String()) && os.Getenv("PUBCRAFTGUI_NO_BROWSER") != "1" {
+		if !launcherChild && isLocalListen(ln.Addr().String()) && os.Getenv("PUBCRAFTGUI_NO_BROWSER") != "1" {
 			targetURL := url
 			if watchMode && getVaultDir() != "" {
 				targetURL = url + "/watch"
@@ -7076,8 +7077,19 @@ func main() {
 	}
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigChan)
+	parentGone := make(chan struct{})
+	if launcherChild {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			close(parentGone)
+		}()
+	}
 	go func() {
-		<-sigChan
+		select {
+		case <-sigChan:
+		case <-parentGone:
+		}
 		removeInstanceDescriptor()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()

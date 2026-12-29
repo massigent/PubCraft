@@ -74,6 +74,8 @@ def check_bundle(app, version, public=False):
         raise ValueError("app release version does not match VERSION")
     if info.get("CFBundleExecutable") != "pubcraft-launcher":
         raise ValueError("app must use the native Universal pubcraft-launcher, not a system applet or CLI")
+    if info.get("LSUIElement", False):
+        raise ValueError("the desktop app must be a regular Dock application")
     directory = app / "Contents/MacOS"
     required = set(PROGRAMS) | {info["CFBundleExecutable"]}
     for name in required:
@@ -107,34 +109,65 @@ def smoke_launcher(app, native, expected_go_arch, tmp):
     home.mkdir()
     config = home / "config"
     env = dict(os.environ, HOME=str(home), PUBCRAFT_CONFIG_DIR=str(config), PUBCRAFTGUI_NO_BROWSER="1")
-    proc = subprocess.Popen(["/usr/bin/arch", "-" + native, str(app / "Contents/MacOS/pubcraft-launcher")], env=env)
+    log_path = tmp / "launcher-smoke.log"
     instance = None
-    try:
-        descriptor = config / "instance.json"
-        deadline = time.monotonic() + 30
-        while not descriptor.exists():
-            if time.monotonic() > deadline:
-                raise TimeoutError("native .app launcher did not start its GUI")
-            time.sleep(0.1)
-        instance = json.loads(descriptor.read_text())
-        request = urllib.request.Request(instance["url"] + "/api/diagnostics/report",
-            data=json.dumps({"description": "Synthetic app-launcher architecture check"}).encode(),
-            headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=10) as response:
-            report = json.load(response)
-        if report["os_arch"] != "darwin/" + expected_go_arch:
-            raise ValueError("app launcher started a translated/wrong-architecture GUI")
-        proc.wait(timeout=15)
-        print("PASS: real .app launcher started native", report["os_arch"])
-    finally:
-        if instance:
-            try:
-                os.kill(instance["pid"], signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        if proc.poll() is None:
+    child_exited = False
+    descriptor = config / "instance.json"
+    with log_path.open("wb") as log:
+        proc = subprocess.Popen(["/usr/bin/arch", "-" + native, str(app / "Contents/MacOS/pubcraft-launcher")],
+                                env=env, stdout=log, stderr=log)
+        try:
+            deadline = time.monotonic() + 45
+            while True:
+                if proc.poll() is not None:
+                    raise RuntimeError("native launcher exited early: " + log_path.read_text(encoding="utf-8", errors="replace"))
+                if descriptor.exists() and b"PUBCRAFT_LAUNCHER_EDITOR_READY\n" in log_path.read_bytes():
+                    break
+                if time.monotonic() > deadline:
+                    raise TimeoutError("native launcher did not load its editor: " + log_path.read_text(encoding="utf-8", errors="replace"))
+                time.sleep(0.1)
+            instance = json.loads(descriptor.read_text(encoding="utf-8"))
+            request = urllib.request.Request(instance["url"] + "/api/diagnostics/report",
+                data=json.dumps({"description": "Synthetic app-launcher architecture check"}).encode(),
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=10) as response:
+                report = json.load(response)
+            if report["os_arch"] != "darwin/" + expected_go_arch:
+                raise ValueError("app launcher started a translated/wrong-architecture GUI")
+            # SIGTERM kills the launcher without AppKit cleanup: the child's stdin
+            # must close on process death and remove its descriptor on its own.
             proc.terminate()
             proc.wait(timeout=10)
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(instance["pid"], 0)
+                except ProcessLookupError:
+                    child_exited = True
+                if child_exited and not descriptor.exists():
+                    break
+                time.sleep(0.1)
+            if descriptor.exists() or not child_exited:
+                raise TimeoutError("GUI child failed to exit and clean up after launcher exit")
+            print("PASS: resident .app loaded editor and stopped native", report["os_arch"])
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=10)
+            if instance is None and descriptor.exists():
+                try:
+                    instance = json.loads(descriptor.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    pass
+            if instance and not child_exited:
+                try:
+                    os.kill(instance["pid"], signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
 
 
 def main():

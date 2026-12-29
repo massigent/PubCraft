@@ -7,14 +7,14 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 app = Path(sys.argv[1])
 minimum = sys.argv[2]
-version = (ROOT / "VERSION").read_text().strip()
-build = (ROOT / "BUILD_NUMBER").read_text().strip()
+version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+build = (ROOT / "BUILD_NUMBER").read_text(encoding="utf-8").strip()
 p = app / "Contents/Info.plist"
 info = {
     "CFBundleExecutable": "pubcraft-launcher", "CFBundleName": "PubCraft",
     "CFBundleDisplayName": "PubCraft", "CFBundleIdentifier": "com.pubcraft.app",
     "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
-    "CFBundleIconFile": "droplet.icns", "LSUIElement": True,
+    "CFBundleIconFile": "droplet.icns",
     "NSHighResolutionCapable": True,
     "CFBundleDocumentTypes": [{"CFBundleTypeName": "PubCraft project or manuscript",
         "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",

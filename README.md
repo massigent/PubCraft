@@ -9,7 +9,9 @@ PubCraft is a free, open-source writing and publishing tool with a local browser
 [![CI](https://github.com/massigent/PubCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/massigent/PubCraft/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Latest release: 1.0.0-beta.2 — second beta. Beta software, not a final release.**
+**Latest published release: 1.0.0-beta.2 — second beta. Beta software, not a final release.**
+
+**Candidate under validation:** beta.3 adds a native macOS app window. Its release notes are [here](RELEASE_NOTES_1.0.0-beta.3.md); candidate downloads are not published, and beta.2 remains the latest public download until all release gates pass.
 
 ### Downloads (1.0.0-beta.2)
 
@@ -26,6 +28,8 @@ Previous release (fallback): [beta.1 downloads and notes](https://github.com/mas
 **Linux installation:** use the AppImage, the Debian/Ubuntu package or the portable archive. **Fedora (.rpm):** `sudo dnf install ./PubCraft-1.0.0-beta.2-fedora-x86_64.rpm`.
 
 **Mac installation:** extract the app ZIP and drag `PubCraft.app` into Applications, or use the DMG as usual. **macOS 13 Ventura or newer; no Rosetta required.** The launcher, CLI, GUI and PDF helper all include both CPU architectures. Quit the old app before replacing it.
+
+The currently linked beta.2 opens the editor in a browser. The beta.3 candidate source uses its own macOS WebKit window and a local GUI server; it does not open a browser on startup. This change is specific to the app bundle: the portable Mac GUI and the Linux/Windows flows retain their existing browser/headless behavior. PDF generation still requires a suitable configured renderer.
 
 > **macOS Security Notice (Gatekeeper / "Move to Trash"):**  
 > PubCraft is a free open-source project with an ad-hoc code signature and is not enrolled in the paid Apple Developer Program ($99/year) or notarized by Apple. On first launch, macOS (especially Sonoma and Sequoia) may block the application with a false-alarm dialog: *"PubCraft is damaged and cannot be opened. You should move it to the Trash."*  
@@ -59,7 +63,7 @@ The app is ad-hoc signed, not Developer ID signed/notarized; PKG and Windows ins
 
 **Included from alpha.3:** Universal 2 Mac app and portable tools (Intel + Apple Silicon native, no Rosetta required, macOS 13+ minimum).
 
-See the [beta.2 notes](RELEASE_NOTES_1.0.0-beta.2.md), [beta.1 notes](RELEASE_NOTES_1.0.0-beta.1.md), [alpha.8 notes](RELEASE_NOTES_1.0.0-alpha.8.md), [alpha.7 notes](RELEASE_NOTES_1.0.0-alpha.7.md), [alpha.6 notes](RELEASE_NOTES_1.0.0-alpha.6.md), [alpha.5 notes](RELEASE_NOTES_1.0.0-alpha.5.md), [alpha.4 notes](RELEASE_NOTES_1.0.0-alpha.4.md), [alpha.3 notes](RELEASE_NOTES_1.0.0-alpha.3.md), [full alpha.2 changes](RELEASE_NOTES_1.0.0-alpha.2.md), [changelog](CHANGELOG.md), [alpha.8 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.8.md), the [alpha.7 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.7.md), the [alpha.6 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.6.md) and the [alpha.5 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.5.md).
+See the [beta.3 candidate notes](RELEASE_NOTES_1.0.0-beta.3.md), the [beta.2 notes](RELEASE_NOTES_1.0.0-beta.2.md), [beta.1 notes](RELEASE_NOTES_1.0.0-beta.1.md), [alpha.8 notes](RELEASE_NOTES_1.0.0-alpha.8.md), [alpha.7 notes](RELEASE_NOTES_1.0.0-alpha.7.md), [alpha.6 notes](RELEASE_NOTES_1.0.0-alpha.6.md), [alpha.5 notes](RELEASE_NOTES_1.0.0-alpha.5.md), [alpha.4 notes](RELEASE_NOTES_1.0.0-alpha.4.md), [alpha.3 notes](RELEASE_NOTES_1.0.0-alpha.3.md), [full alpha.2 changes](RELEASE_NOTES_1.0.0-alpha.2.md), [changelog](CHANGELOG.md), [alpha.8 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.8.md), the [alpha.7 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.7.md), the [alpha.6 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.6.md) and the [alpha.5 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.5.md).
 
 ## Why PubCraft?
 

@@ -31,7 +31,7 @@ def main():
     flags = ["-arch", "x86_64", "-arch", "arm64", "-isysroot", sdk,
              "-mmacosx-version-min=" + args.min_version, "-O2"]
     run(*cc, *flags, "-std=c11", "-Wall", "-Wextra", ROOT / "src/pubcraft.c", "-o", build / "pubcraft")
-    run(*cc, *flags, "-fobjc-arc", "-framework", "Cocoa",
+    run(*cc, *flags, "-fobjc-arc", "-framework", "Cocoa", "-framework", "WebKit",
         ROOT / "src/pubcraft-launcher.m", "-o", build / "pubcraft-launcher")
     run(*cc, *flags, "-fmodules", "-framework", "Cocoa", "-framework", "WebKit",
         ROOT / "src/pubcraft-html2pdf.m", "-o", build / "pubcraft-html2pdf")

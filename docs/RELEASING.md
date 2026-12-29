@@ -70,6 +70,25 @@ Push the release branch to trigger `.github/workflows/release-build.yml`:
   native GUI architecture and CLI/PDF-helper execution. They must not independently
   rebuild and test unrelated local packages instead.
 
+The resident launcher smoke waits for the actual editor load and checks that its
+GUI child exits and removes its descriptor after the launcher is terminated.
+It does not replace this manual native smoke on **both** Intel and Apple Silicon,
+using synthetic projects and the same candidate app artifacts:
+
+1. Open the app normally and with a synthetic project dropped on its icon. Confirm
+   a Dock/menu app window appears, no browser opens at startup, and reopening the
+   app activates the existing window. Try a second Finder open and the app's Open.
+2. Edit a chapter and a note; exercise Cmd-C/V, Cmd-W and Cmd-Q, including a
+   simulated save failure/conflict. Verify failed saves keep work open unless the
+   explicit discard action is chosen. Check normal close and process cleanup.
+3. Open Live Watch, print view and watch PDF in separate windows; verify the editor
+   state remains intact. Check chapter and ebook previews, file uploads, a download
+   to a new and an existing destination, dialogs, and a user-clicked external link.
+   A cancelled/failed download must not damage an existing destination.
+4. Test startup/server failure messaging. Test PDF generation only with a suitable
+   renderer configured; a working WebKit editor does not establish PDF capability.
+
+These are manual checks; a CI editor-load marker is not a substitute for them.
 All jobs must succeed. If either native Mac job is skipped, unavailable, emulated
 or fails, leave the release unpublished. Update runner labels when necessary,
 without weakening the explicit host/architecture checks. The documented labels

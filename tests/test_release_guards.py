@@ -1,5 +1,10 @@
 """Fast portable checks: `python3 -m unittest discover -s tests -p test_release_guards.py`."""
 from pathlib import Path
+from contextlib import redirect_stdout
+import io
+import json
+import plistlib
+import subprocess
 import struct
 import sys
 import tempfile
@@ -10,7 +15,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from macos_arch import architectures, require_universal
-from check_macos_universal import deployment_versions
+from check_macos_universal import check_bundle, deployment_versions, smoke_launcher
 from check_release_version import validate
 from check_linux_static_elf import check_static
 
@@ -141,6 +146,65 @@ class ArchitectureGuards(unittest.TestCase):
         struct.pack_into("<I", corrupt, 48 + 4, 0x0100000C)
         with self.assertRaises(ValueError):
             architectures(corrupt)
+
+
+class MacLauncherGuards(unittest.TestCase):
+    def test_generated_bundle_is_regular_app(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / 'PubCraft.app'
+            (app / 'Contents').mkdir(parents=True)
+            subprocess.run([sys.executable, str(root / 'scripts/configure_macos_app.py'),
+                            str(app), '13.0'], check=True)
+            info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
+            self.assertFalse(info.get('LSUIElement', False))
+            self.assertEqual(info['CFBundleExecutable'], 'pubcraft-launcher')
+            self.assertEqual(info['LSMinimumSystemVersion'], '13.0')
+            self.assertEqual(info['LSMinimumSystemVersionByArchitecture'],
+                             {'x86_64': '13.0', 'arm64': '13.0'})
+            info['LSUIElement'] = True
+            (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(info))
+            version = (root / 'VERSION').read_text(encoding='utf-8').strip()
+            with self.assertRaisesRegex(ValueError, 'regular Dock'):
+                check_bundle(app, version)
+
+    def test_resident_smoke_waits_for_editor_and_checks_child_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = {}
+            class Process:
+                def __init__(self, args, env, stdout, stderr):
+                    self.dead = False
+                    self.descriptor = Path(env['PUBCRAFT_CONFIG_DIR']) / 'instance.json'
+                    self.descriptor.parent.mkdir(parents=True)
+                    self.descriptor.write_text(json.dumps({'pid': 12345678, 'url': 'http://127.0.0.1:1234'}), encoding='utf-8')
+                    stdout.write(b'PUBCRAFT_LAUNCHER_EDITOR_READY\n')
+                    stdout.flush()
+                    state['process'] = self
+                def poll(self):
+                    return -15 if self.dead else None
+                def terminate(self):
+                    self.dead = True
+                    self.descriptor.unlink()
+                def wait(self, timeout):
+                    return -15
+            response = io.BytesIO(b'{"os_arch":"darwin/arm64"}')
+            with patch('check_macos_universal.subprocess.Popen', Process), \
+                 patch('check_macos_universal.urllib.request.urlopen', return_value=response), \
+                 patch('check_macos_universal.os.kill', side_effect=ProcessLookupError), \
+                 redirect_stdout(io.StringIO()):
+                smoke_launcher(root / 'PubCraft.app', 'arm64', 'arm64', root)
+            self.assertTrue(state['process'].dead)
+            self.assertFalse(state['process'].descriptor.exists())
+
+    def test_resident_smoke_rejects_early_exit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            class Process:
+                def __init__(self, *args, **kwargs): pass
+                def poll(self): return 1
+            with patch('check_macos_universal.subprocess.Popen', Process):
+                with self.assertRaisesRegex(RuntimeError, 'exited early'):
+                    smoke_launcher(Path(tmp) / 'PubCraft.app', 'arm64', 'arm64', Path(tmp))
 
 
 class VersionGuards(unittest.TestCase):
