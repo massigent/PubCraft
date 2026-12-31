@@ -31,6 +31,11 @@ needed by the UI. External links handed to the browser are limited to user
 gestures on http(s), mailto and the explicit local browser routes. Vault
 `/images/` and print-view responses keep their CSP sandbox and `nosniff`.
 
+**Known limitation:** links inside the sandboxed `srcdoc` preview iframe do not
+open in the native Linux window yet. The preview iframe keeps
+`sandbox="allow-same-origin"` without script execution; the sandbox is
+deliberately not relaxed to work around this limitation.
+
 ## Startup and failure policy
 
 The native window starts hidden and the editor is **not** unlocked at WebKit's

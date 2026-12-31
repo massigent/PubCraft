@@ -6423,7 +6423,7 @@ function handlePreviewLinkClick(event) {
     if (!targetBlank && !external) return;
     if (event.preventDefault) event.preventDefault();
     if (event.stopPropagation) event.stopPropagation();
-    try { window.open(u.href, "_blank"); } catch (_) {}
+    try { window.open(u.href, "_blank", "noopener"); } catch (_) {}
   } catch (_) {}
 }
 
@@ -7311,7 +7311,7 @@ async function initPrintModal() {
     if (!btnViewPrint.dataset.bound) {
       btnViewPrint.dataset.bound = "1";
       btnViewPrint.addEventListener("click", () => {
-        window.open("/api/viewprint/", "_blank");
+        window.open("/api/viewprint/", "_blank", "noopener");
       });
     }
     try {
@@ -9954,7 +9954,7 @@ if ($("synopsisInput")) {
 
 if ($("btnWatch")) {
   $("btnWatch").addEventListener("click", () => {
-    window.open("/watch", "_blank");
+    window.open("/watch", "_blank", "noopener");
   });
 }
 $("btnKindle").addEventListener("click", kindleBuild);

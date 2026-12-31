@@ -170,6 +170,22 @@ class CIWorkflowGuards(unittest.TestCase):
             self.assertNotIn('fedora:41', (root / relative).read_text(encoding='utf-8'), relative)
 
 
+class PreviewIframeLimitationDocs(unittest.TestCase):
+    def test_native_preview_iframe_link_limitation_is_documented(self):
+        root = Path(__file__).resolve().parents[1]
+        docs = (root / 'docs/desktop-window.md').read_text(encoding='utf-8')
+        notes = (root / 'RELEASE_NOTES_1.0.0-beta.4.md').read_text(encoding='utf-8')
+        self.assertIn('sandbox', docs.lower())
+        self.assertIn('iframe', docs.lower())
+        self.assertIn('do not\nopen in the native Linux window', docs)
+        self.assertIn('allow-same-origin', docs)
+        self.assertIn('not relaxed', docs)
+        self.assertIn('links inside the sandboxed preview iframe still do not open', notes)
+        self.assertIn("link dentro l'iframe di anteprima confinato non si aprono ancora", notes)
+        self.assertIn('sandbox was not relaxed', notes)
+        self.assertIn('sandbox non è stata allentata', notes)
+
+
 class ArchitectureGuards(unittest.TestCase):
     def test_universal_passes(self):
         self.assertEqual(require_universal(fat([0x01000007, 0x0100000C])), {"x86_64", "arm64"})

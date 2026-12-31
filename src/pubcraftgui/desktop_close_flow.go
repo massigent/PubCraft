@@ -235,11 +235,17 @@ func (f *desktopCloseFlow) promptTimedOut(token int64) {
 		f.mu.Unlock()
 		return
 	}
-	// No answer from the user: default to staying open and allow a retry.
+	// No answer from the user: default to staying open, dismiss the native
+	// dialog and allow a retry. Without cancelling it, a later "Chiudi comunque"
+	// on that stale dialog would target an inactive token and do nothing.
 	f.state = closeFlowIdle
 	f.stopTimerLocked()
+	cancelPrompt := f.cancelPrompt
 	decision := f.onDecision
 	f.mu.Unlock()
+	if cancelPrompt != nil {
+		cancelPrompt(token)
+	}
 	if decision != nil {
 		decision(false)
 	}

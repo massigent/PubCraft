@@ -772,7 +772,7 @@ $("btnObsidian").addEventListener("click", () => {
 });
 
 $("btnPrint").addEventListener("click", () => {
-  window.open("/api/watch/pdf", "_blank");
+  window.open("/api/watch/pdf", "_blank", "noopener");
 });
 
 function notifyNativeDesktopReady() {

@@ -374,3 +374,61 @@ func TestGetAnyClientDirtyExceptExcludesOwnPage(t *testing.T) {
 		t.Fatalf("getAnyClientDirtyExcept(own) after clearing other = (%v, %q), want clean", dirty, desc)
 	}
 }
+
+func TestDesktopCloseFlowPromptTimeoutCancelsDialogAndIgnoresLateConfirm(t *testing.T) {
+	queries := make(chan int64, 2)
+	prompts := make(chan int64, 2)
+	cancels := make(chan int64, 2)
+	decisions := make(chan bool, 2)
+	terminated := make(chan struct{}, 2)
+	flow := newDesktopCloseFlow(desktopCloseFlowOptions{
+		query:         func(token int64) { queries <- token },
+		prompt:        func(token int64) { prompts <- token },
+		cancelPrompt:  func(token int64) { cancels <- token },
+		onDecision:    func(confirmed bool) { decisions <- confirmed },
+		terminate:     func() { terminated <- struct{}{} },
+		queryTimeout:  time.Second,
+		promptTimeout: 40 * time.Millisecond,
+	})
+	flow.Requested()
+	token := <-queries
+	flow.Report(token, true)
+	if got := <-prompts; got != token {
+		t.Fatalf("prompt token = %d, want %d", got, token)
+	}
+	select {
+	case got := <-cancels:
+		if got != token {
+			t.Fatalf("cancel token = %d, want %d", got, token)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("prompt timeout did not cancel/dismiss the stale native dialog")
+	}
+	select {
+	case confirmed := <-decisions:
+		if confirmed {
+			t.Fatal("prompt timeout reported confirmed close")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("prompt timeout did not report stay-open decision")
+	}
+	// A late "Chiudi comunque" from the expired dialog must be ignored.
+	flow.Decision(token, true)
+	select {
+	case <-terminated:
+		t.Fatal("late confirm on an expired prompt closed the window")
+	case <-time.After(30 * time.Millisecond):
+	}
+	// The flow must allow a fresh attempt instead of staying wedged.
+	flow.Requested()
+	next := <-queries
+	if next == token {
+		t.Fatalf("retry reused token %d", token)
+	}
+	flow.Report(next, false)
+	select {
+	case <-terminated:
+	case <-time.After(time.Second):
+		t.Fatal("fresh clean retry did not close")
+	}
+}

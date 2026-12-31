@@ -34,6 +34,7 @@ Linux, Fedora, Windows and Universal macOS packages still require their normal C
 ## Known limitations
 
 - The Linux native window is new beta code, tested under Xvfb only and not yet on a physical X11/Wayland desktop or in installed packages. It requires a compatible GTK/WebKit runtime; without one it falls back to the browser.
+- In the native Linux window, links inside the sandboxed preview iframe still do not open: the preview stays sandboxed without script execution (`allow-same-origin` only), and the sandbox was not relaxed for this beta.
 - Footnotes (`[^1]`) are not supported yet and print as written.
 - An image inside bold or italic text stays as text.
 - Manuscript import does not copy images whose path contains parentheses.
@@ -78,6 +79,7 @@ Per questa release restano necessari i normali job CI di compilazione, pacchetti
 ## Limiti noti
 
 - La finestra nativa Linux è nuovo codice beta, provato solo sotto Xvfb e non ancora su un desktop fisico X11/Wayland o nei pacchetti installati. Richiede un runtime GTK/WebKit compatibile; senza di esso ricade sul browser.
+- Nella finestra nativa Linux i link dentro l'iframe di anteprima confinato non si aprono ancora: l'anteprima resta in sandbox senza esecuzione di script (solo `allow-same-origin`) e la sandbox non è stata allentata per questa beta.
 - Le note a piè di pagina (`[^1]`) non sono ancora supportate e vengono stampate come sono scritte.
 - Un'immagine dentro grassetto o corsivo resta testo.
 - L'importazione di manoscritti non copia le immagini con parentesi nel percorso.

@@ -53,4 +53,15 @@ assert.deepEqual(opened.map((x) => x[0]), [
   'mailto:editor@example.invalid',
   'http://127.0.0.1:4567/watch',
 ]);
+assert(opened.every((args) => args[2] === 'noopener'), 'preview links must open with noopener');
+
+// Every window.open call in shipped frontend scripts must use noopener.
+for (const rel of ['src/pubcraftgui/web/static/app.js', 'src/pubcraftgui/web/static/watch.js']) {
+  const text = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+  const calls = text.match(/window\.open\([^\n]*\)/g) || [];
+  assert(calls.length > 0, `no window.open calls found in ${rel}`);
+  for (const call of calls) {
+    assert(/noopener/.test(call), `${rel}: window.open without noopener: ${call}`);
+  }
+}
 console.log('preview links: PASS');
