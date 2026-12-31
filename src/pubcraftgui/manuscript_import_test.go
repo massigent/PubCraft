@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -141,8 +142,11 @@ func TestApiOpenAtWithMarkdownFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	body := strings.NewReader(`{"path":"` + mdFile + `"}`)
-	req := httptest.NewRequest("POST", "/api/openat", body)
+	bodyBytes, err := json.Marshal(map[string]string{"path": mdFile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/openat", bytes.NewReader(bodyBytes))
 	w := httptest.NewRecorder()
 
 	apiOpenAt(w, req)
@@ -191,8 +195,11 @@ func TestImportMarkdownMultiFileFolderOpensWholeVault(t *testing.T) {
 	}
 
 	// 2. Apertura via apiOpenAt con percorso cartella
-	body := strings.NewReader(`{"path":"` + tmpDir + `"}`)
-	req := httptest.NewRequest("POST", "/api/openat", body)
+	bodyBytes, err := json.Marshal(map[string]string{"path": tmpDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/openat", bytes.NewReader(bodyBytes))
 	w := httptest.NewRecorder()
 	apiOpenAt(w, req)
 	if w.Code != http.StatusOK {

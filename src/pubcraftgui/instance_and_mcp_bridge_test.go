@@ -254,6 +254,12 @@ func TestMCPBridgeToActiveGUI(t *testing.T) {
 	}
 
 	// 4. Chiamata MCP: pubcraft_open_book
+	// Il client MCP normalizza il percorso con filepath.Abs: su Windows
+	// "/tmp/nuovo-manoscritto" diventa un percorso assoluto del drive corrente.
+	nuovoVault, err := filepath.Abs("/tmp/nuovo-manoscritto")
+	if err != nil {
+		t.Fatal(err)
+	}
 	outBuf.Reset()
 	openReq := &mcpRequest{
 		JSONRPC: "2.0",
@@ -288,8 +294,8 @@ func TestMCPBridgeToActiveGUI(t *testing.T) {
 	line, _ = outBuf.ReadString('\n')
 	_ = json.Unmarshal([]byte(line), &statusResp)
 	_ = json.Unmarshal([]byte(statusResp.Result.Content[0].Text), &statusMap)
-	if statusMap["vault"] != "/tmp/nuovo-manoscritto" {
-		t.Errorf("vault dopo apertura errato: atteso /tmp/nuovo-manoscritto, ottenuto %v", statusMap["vault"])
+	if statusMap["vault"] != nuovoVault {
+		t.Errorf("vault dopo apertura errato: atteso %s, ottenuto %v", nuovoVault, statusMap["vault"])
 	}
 	if count, ok := statusMap["chapters_count"].(float64); !ok || int(count) != 2 {
 		t.Errorf("chapters_count dopo apertura errato: atteso 2, ottenuto %v", statusMap["chapters_count"])

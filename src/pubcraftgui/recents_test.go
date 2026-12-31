@@ -100,7 +100,11 @@ func TestRecentsPersistenceAndEndpoints(t *testing.T) {
 	}
 
 	// Test API POST /api/workspace
-	reqWs := httptest.NewRequest(http.MethodPost, "/api/workspace", bytes.NewBufferString(`{"path":"`+tmpDir+`"}`))
+	wsBody, err := json.Marshal(map[string]string{"path": tmpDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqWs := httptest.NewRequest(http.MethodPost, "/api/workspace", bytes.NewReader(wsBody))
 	rrWs := httptest.NewRecorder()
 	apiSetWorkspace(rrWs, reqWs)
 	if rrWs.Code != http.StatusOK {
@@ -112,7 +116,7 @@ func TestRecentsPersistenceAndEndpoints(t *testing.T) {
 	}
 
 	// Test API GET /api/workspace/books
-	reqWsBooks := httptest.NewRequest(http.MethodGet, "/api/workspace/books?path="+tmpDir, nil)
+	reqWsBooks := httptest.NewRequest(http.MethodGet, "/api/workspace/books?path="+url.QueryEscape(tmpDir), nil)
 	rrWsBooks := httptest.NewRecorder()
 	apiWorkspaceBooks(rrWsBooks, reqWsBooks)
 	if rrWsBooks.Code != http.StatusOK {
@@ -129,7 +133,11 @@ func TestRecentsPersistenceAndEndpoints(t *testing.T) {
 	}
 
 	// Test API POST /api/recents/remove
-	reqRemove := httptest.NewRequest(http.MethodPost, "/api/recents/remove", bytes.NewBufferString(`{"path":"`+bookBDir+`"}`))
+	removeBody, err := json.Marshal(map[string]string{"path": bookBDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqRemove := httptest.NewRequest(http.MethodPost, "/api/recents/remove", bytes.NewReader(removeBody))
 	rrRemove := httptest.NewRecorder()
 	apiRemoveRecent(rrRemove, reqRemove)
 	if rrRemove.Code != http.StatusOK {
