@@ -4650,9 +4650,17 @@ let targetSynopsisChapterFile = null;
 let synopsisOriginalValue = "";
 let synopsisSaving = false;
 
+// The synopsis is saved trimmed. Compare and store normalized values on both
+// sides, otherwise a trailing space/newline saved successfully would still look
+// dirty and keep the modal (and native close) blocked.
+function normalizeSynopsisValue(value) {
+  return value === null || value === undefined ? "" : String(value).trim();
+}
+
 function hasUnsavedSynopsis() {
   const input = $("synopsisInput");
-  return !!targetSynopsisChapterFile && !!input && input.value !== synopsisOriginalValue;
+  return !!targetSynopsisChapterFile && !!input &&
+    normalizeSynopsisValue(input.value) !== normalizeSynopsisValue(synopsisOriginalValue);
 }
 
 function openSynopsisModal(targetFile) {
@@ -4667,7 +4675,7 @@ function openSynopsisModal(targetFile) {
     const ch = state.book.chapters.find((x) => x.file === targetSynopsisChapterFile);
     if (ch) currentSummary = ch.summary || "";
   }
-  synopsisOriginalValue = currentSummary;
+  synopsisOriginalValue = normalizeSynopsisValue(currentSummary);
   if ($("synopsisInput")) $("synopsisInput").value = currentSummary;
   if ($("synopsisModal")) $("synopsisModal").classList.remove("hidden");
   if ($("synopsisInput")) $("synopsisInput").focus();

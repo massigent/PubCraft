@@ -39,6 +39,10 @@ assert(listenerStart >= 0 && listenerEnd > listenerStart, 'beforeunload listener
   assert.equal(hidden, false);
   assert.equal(isDirty(), false);
   assert.equal(warns(), false);
+  // Trailing whitespace that normalizes to the saved value is not a draft.
+  input.value = 'old \n';
+  assert.equal(isDirty(), false, 'normalized equal value must not look dirty');
+  assert.equal(warns(), false);
   input.value = 'new draft';
   assert.equal(isDirty(), true);
   assert.equal(warns(), true);
@@ -73,6 +77,17 @@ assert(listenerStart >= 0 && listenerEnd > listenerStart, 'beforeunload listener
   await save();
   assert.equal(chapter.summary, 'later draft');
   assert.equal(hidden, true);
+  assert.equal(warns(), false);
+  // A saved synopsis with trailing whitespace/newline must close the modal and
+  // leave the close snapshot clean.
+  open();
+  input.value = 'trailing draft \n';
+  assert.equal(isDirty(), true);
+  ctx.api = async p => p.startsWith('/api/chapter') ? { content: 'body', version: 'v3' } : { ok: true };
+  await save();
+  assert.equal(hidden, true, 'saved trailing-space synopsis must close modal');
+  assert.equal(chapter.summary, 'trailing draft');
+  assert.equal(isDirty(), false, 'saved synopsis must not remain dirty');
   assert.equal(warns(), false);
   console.log('synopsis draft safety: PASS');
 })().catch(err => { console.error(err); process.exitCode = 1; });
