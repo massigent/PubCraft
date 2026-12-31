@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/gofrs/flock"
 )
@@ -46,4 +48,32 @@ func ensurePrivateLockFile(path string) error {
 		return err
 	}
 	return nil
+}
+
+// openExistingDesktopInstance reopens the URL of the already-running instance
+// in the system browser. This is used when the desktop lock is held, including
+// after the first launch fell back to the browser (no display/WebKit or the
+// editor did not become ready): the lock stays held by that server, so the
+// user needs a working window rather than a misleading "close the existing
+// window" error. It waits briefly for instance.json because the lock is taken
+// just before the HTTP server writes its descriptor.
+func openExistingDesktopInstance(timeout time.Duration) bool {
+	if timeout <= 0 {
+		timeout = 2 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		if inst := getActiveGUIInstance(); inst != nil && inst.URL != "" {
+			fmt.Fprintf(os.Stderr, "PubCraft è già in esecuzione: apro l'istanza esistente nel browser (%s).\n", inst.URL)
+			if err := openPath(inst.URL); err != nil {
+				fmt.Fprintf(os.Stderr, "Avviso: impossibile aprire il browser per l'istanza esistente: %v\n", err)
+				showDesktopNotice(fmt.Sprintf("PubCraft è già in esecuzione, ma non è stato possibile aprire il browser su %s:\n%v", inst.URL, err))
+			}
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }

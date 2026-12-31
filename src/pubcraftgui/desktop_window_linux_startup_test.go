@@ -166,7 +166,7 @@ func fallbackEnv(home, config, bin, marker string) []string {
 	return env
 }
 
-func TestFallbackKeepsLockAndDescriptorAndBlocksSecondLaunch(t *testing.T) {
+func TestFallbackKeepsLockAndDescriptorAndSecondLaunchReopensBrowser(t *testing.T) {
 	binDir := t.TempDir()
 	binary := filepath.Join(binDir, "pubcraftgui")
 	build := exec.Command("go", "build", "-tags", "webview", "-trimpath", "-o", binary, ".")
@@ -273,8 +273,16 @@ func TestFallbackKeepsLockAndDescriptorAndBlocksSecondLaunch(t *testing.T) {
 	if !strings.Contains(secondErr.String(), "già in esecuzione") {
 		t.Fatalf("second launch warning = %q", secondErr.String())
 	}
-	if got := readFileForTest(t, marker); got != beforeSecond {
-		t.Fatalf("second launch opened another browser/URL: %q -> %q", beforeSecond, got)
+	if !strings.Contains(secondErr.String(), published) {
+		t.Fatalf("second launch did not report existing URL %q: %q", published, secondErr.String())
+	}
+	wantMarker := beforeSecond + published + "\n"
+	markerDeadline = time.Now().Add(4 * time.Second)
+	for readFileForTest(t, marker) != wantMarker {
+		if time.Now().After(markerDeadline) {
+			t.Fatalf("second launch did not reopen existing URL in browser: marker=%q want %q", readFileForTest(t, marker), wantMarker)
+		}
+		time.Sleep(40 * time.Millisecond)
 	}
 	if got := readFileForTest(t, descPath); got != descData {
 		t.Fatalf("descriptor changed during second launch")

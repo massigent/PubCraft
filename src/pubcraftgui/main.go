@@ -6935,7 +6935,10 @@ func main() {
 			fmt.Fprintf(os.Stderr, "Avviso: lock finestra desktop non disponibile; uso il browser: %v\n", lockErr)
 			desktopLaunch = false
 		} else if !acquired {
-			message := "PubCraft è già in esecuzione. Chiudi la finestra esistente prima di avviare un'altra istanza."
+			if openExistingDesktopInstance(2 * time.Second) {
+				return
+			}
+			message := "PubCraft è già in esecuzione, ma l'istanza attiva non è raggiungibile. Chiudi l'eventuale finestra esistente prima di avviare un'altra istanza."
 			fmt.Fprintln(os.Stderr, message)
 			showDesktopNotice(message)
 			return
