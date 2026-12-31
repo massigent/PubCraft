@@ -14,3 +14,4 @@ require (
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
 	golang.org/x/sys v0.26.0 // indirect
 )
+replace github.com/crgimenes/glaze => ../../third_party/glaze
