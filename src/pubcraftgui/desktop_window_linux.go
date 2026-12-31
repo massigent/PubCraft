@@ -34,6 +34,8 @@ type linuxDesktopWindowOptions struct {
 	onCloseDecision func(bool)
 	hideUntilReady  bool
 	onNavigation    func(glaze.NavigationEvent)
+	queryTimeout    time.Duration
+	promptTimeout   time.Duration
 }
 
 type linuxDesktopWindowControl struct {
@@ -78,12 +80,29 @@ func newLinuxDesktopWindowWithOptions(appURL string, opts linuxDesktopWindowOpti
 				}
 			})
 		},
+		cancelPrompt: func(token int64) {
+			w.Dispatch(func() { cancelLinuxClosePrompt(token) })
+		},
+		promptDetail: func(token int64, prompt desktopClosePrompt) {
+			message := desktopClosePromptMessage(prompt)
+			w.Dispatch(func() {
+				if w == nil {
+					flow.Decision(token, false)
+					return
+				}
+				linuxPrompt(token, uintptr(w.Window()), message, func(confirmed bool) {
+					flow.Decision(token, confirmed)
+				})
+			})
+		},
 		terminate: func() {
 			if w != nil {
 				w.Terminate()
 			}
 		},
-		onDecision: opts.onCloseDecision,
+		onDecision:    opts.onCloseDecision,
+		queryTimeout:  opts.queryTimeout,
+		promptTimeout: opts.promptTimeout,
 	})
 	w, err = glaze.NewWithOptions(glaze.Options{
 		NoBridge:        true,
@@ -106,6 +125,7 @@ func newLinuxDesktopWindowWithOptions(appURL string, opts linuxDesktopWindowOpti
 				return true
 			},
 		},
+		OnWebProcessTerminated: func() { flow.RendererGone() },
 		// No OnDownload: glaze cancels every WebKit download instead of using
 		// its overwrite-enabled destination callback. Exports go through the
 		// system browser using only the known preview-artifact download link.

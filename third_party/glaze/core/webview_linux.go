@@ -178,22 +178,23 @@ var (
 	uiThreadOnce sync.Once
 	uiThreadID   int // the GTK thread, for onUIThread
 
-	dispatchSourceFn uintptr
-	messageHandlerFn uintptr
-	windowDestroyFn  uintptr
-	loadChangedFn    uintptr
-	uriChangedFn     uintptr
-	scriptDialogFn   uintptr
-	loadFailedFn     uintptr
-	loadTLSFailedFn  uintptr
-	createFn         uintptr
-	foundTextFn      uintptr
-	downloadStartFn  uintptr
-	downloadDestFn   uintptr
-	downloadFailFn   uintptr
-	downloadDoneFn   uintptr
-	notFoundTextFn   uintptr
-	decidePolicyFn   uintptr
+	dispatchSourceFn       uintptr
+	messageHandlerFn       uintptr
+	windowDestroyFn        uintptr
+	loadChangedFn          uintptr
+	uriChangedFn           uintptr
+	scriptDialogFn         uintptr
+	loadFailedFn           uintptr
+	loadTLSFailedFn        uintptr
+	createFn               uintptr
+	foundTextFn            uintptr
+	downloadStartFn        uintptr
+	downloadDestFn         uintptr
+	downloadFailFn         uintptr
+	downloadDoneFn         uintptr
+	notFoundTextFn         uintptr
+	decidePolicyFn         uintptr
+	webProcessTerminatedFn uintptr
 
 	// Library handles kept after ensureInit so other files (e.g. the file
 	// dialogs in dialog_linux.go and theme sync in theme_linux.go) can lazily
@@ -587,6 +588,17 @@ func newCallbacks() {
 		}
 		return 0
 	})
+	// web-process-terminated(WebKitWebView*, WebKitWebProcessTerminationReason, gpointer)
+	webProcessTerminatedFn = purego.NewCallback(func(webview, reason, userData uintptr) uintptr {
+		w := lookupEngine(userData)
+		if w != nil && w.onWebProcessTerminated != nil {
+			func() {
+				defer func() { _ = recover() }()
+				w.onWebProcessTerminated()
+			}()
+		}
+		return 0
+	})
 }
 
 // jsResultToString turns the script-message callback's second argument into a
@@ -709,21 +721,22 @@ type webview struct {
 	overlay, spinner uintptr
 	onNavigation     func(NavigationEvent)
 	// onNavigationStart: see Options.OnNavigationStart.
-	onNavigationStart     func(string)
-	onURLChange           func(string)
-	committed             bool   // see loadStarted
-	pageURL               string // see loadStarted
-	onContentShown        func()
-	onMediaCapture        func(origin string, camera, microphone bool) bool
-	onScriptDialog        func(ScriptDialog) (bool, string)
-	navGestures           bool
-	wantSandbox           bool // see Options.SandboxWebContent
-	onNewWindow           func(string)
-	navPolicy             *navigationPolicy
-	policyMu              sync.Mutex
-	policyInitialAction   bool
-	policyInitialResponse bool
-	onClose               func()
+	onNavigationStart      func(string)
+	onURLChange            func(string)
+	committed              bool   // see loadStarted
+	pageURL                string // see loadStarted
+	onContentShown         func()
+	onMediaCapture         func(origin string, camera, microphone bool) bool
+	onScriptDialog         func(ScriptDialog) (bool, string)
+	navGestures            bool
+	wantSandbox            bool // see Options.SandboxWebContent
+	onNewWindow            func(string)
+	navPolicy              *navigationPolicy
+	policyMu               sync.Mutex
+	policyInitialAction    bool
+	policyInitialResponse  bool
+	onClose                func()
+	onWebProcessTerminated func()
 	// loadFailed marks the load-failed that WebKitGTK follows with FINISHED,
 	// so that navigation is reported once, as a failure.
 	loadFailed bool
@@ -979,28 +992,29 @@ func NewWithOptions(opts Options) (WebView, error) {
 	})
 
 	w := &webview{
-		ownsWindow:        true,
-		bindings:          map[string]func(id, req string) (any, error){},
-		schemeHandlers:    opts.SchemeHandlers,
-		noBridge:          opts.NoBridge,
-		hidden:            opts.Hidden,
-		noThrottling:      opts.DisableThrottling,
-		contentHidden:     opts.HideUntilLoaded,
-		onNavigation:      opts.OnNavigation,
-		onNavigationStart: opts.OnNavigationStart,
-		onURLChange:       opts.OnURLChange,
-		onContentShown:    opts.OnContentShown,
-		onMediaCapture:    opts.OnMediaCapture,
-		onScriptDialog:    opts.OnScriptDialog,
-		navGestures:       opts.NavigationGestures,
-		wantSandbox:       opts.SandboxWebContent,
-		onNewWindow:       opts.OnNewWindow,
-		navPolicy:         navPolicy,
-		onClose:           opts.OnClose,
-		onDownload:        opts.OnDownload,
-		onDownloadEnd:     opts.OnDownloadDone,
-		downloads:         map[uintptr]*download{},
-		wantEphemeral:     opts.Ephemeral,
+		ownsWindow:             true,
+		bindings:               map[string]func(id, req string) (any, error){},
+		schemeHandlers:         opts.SchemeHandlers,
+		noBridge:               opts.NoBridge,
+		hidden:                 opts.Hidden,
+		noThrottling:           opts.DisableThrottling,
+		contentHidden:          opts.HideUntilLoaded,
+		onNavigation:           opts.OnNavigation,
+		onNavigationStart:      opts.OnNavigationStart,
+		onURLChange:            opts.OnURLChange,
+		onContentShown:         opts.OnContentShown,
+		onMediaCapture:         opts.OnMediaCapture,
+		onScriptDialog:         opts.OnScriptDialog,
+		navGestures:            opts.NavigationGestures,
+		wantSandbox:            opts.SandboxWebContent,
+		onNewWindow:            opts.OnNewWindow,
+		navPolicy:              navPolicy,
+		onClose:                opts.OnClose,
+		onWebProcessTerminated: opts.OnWebProcessTerminated,
+		onDownload:             opts.OnDownload,
+		onDownloadEnd:          opts.OnDownloadDone,
+		downloads:              map[uintptr]*download{},
+		wantEphemeral:          opts.Ephemeral,
 	}
 	w.id = registerEngine(w)
 	err = w.windowInit(uintptr(opts.Window))
@@ -1082,6 +1096,9 @@ func (w *webview) windowInit(window uintptr) error {
 	if w.onNavigation != nil {
 		gSignalConnectData(w.webview, "load-failed", loadFailedFn, w.id, 0, 0)
 		gSignalConnectData(w.webview, "load-failed-with-tls-errors", loadTLSFailedFn, w.id, 0, 0)
+	}
+	if w.onWebProcessTerminated != nil {
+		gSignalConnectData(w.webview, "web-process-terminated", webProcessTerminatedFn, w.id, 0, 0)
 	}
 
 	if w.noBridge {

@@ -263,6 +263,7 @@ func (h *realEditorHarness) typeDraft(w glaze.WebView, draft string) {
 }
 
 func TestNativeDesktopRealEditorDelayedSaveThenCleanClose(t *testing.T) {
+	autoCancelLinuxClosePrompt(t)
 	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
 		t.Skip("requires an isolated display and WebKitGTK runtime")
 	}
@@ -339,6 +340,7 @@ func TestNativeDesktopRealEditorDelayedSaveThenCleanClose(t *testing.T) {
 }
 
 func TestNativeDesktopRealEditorFailedSaveKeepsDraft(t *testing.T) {
+	autoCancelLinuxClosePrompt(t)
 	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
 		t.Skip("requires an isolated display and WebKitGTK runtime")
 	}

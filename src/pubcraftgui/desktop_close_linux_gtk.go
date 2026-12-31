@@ -282,7 +282,7 @@ func (h *linuxGTKCloseHandler) beginClose(token int64, flow *desktopCloseFlow) {
 			flow.ReportError(token)
 			return
 		}
-		flow.Report(token, !snap.Clean)
+		flow.ReportReasons(token, !snap.Clean, snap.Reasons)
 	})
 	if err != nil {
 		flow.ReportError(token)

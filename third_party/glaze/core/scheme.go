@@ -136,6 +136,12 @@ type Options struct {
 	// release the web view.
 	OnClose func()
 
+	// OnWebProcessTerminated is called on the UI thread on Linux when the
+	// WebKit web process crashes or is terminated, taking the page state with
+	// it. It lets the host stop waiting for JavaScript replies from a dead
+	// renderer and allow the window to close. Ignored on macOS and Windows.
+	OnWebProcessTerminated func()
+
 	// OnDownload decides where a download the page starts (an attachment, a
 	// file the view cannot show, a link with the download attribute) is
 	// saved: it gets the suggested file name and returns the destination

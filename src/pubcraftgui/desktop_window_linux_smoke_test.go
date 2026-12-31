@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/crgimenes/glaze"
+	"github.com/ebitengine/purego"
 )
 
 // Run with PUBCRAFT_NATIVE_SMOKE=1 under an isolated display with WebKitGTK.
@@ -82,6 +83,17 @@ func TestNativeDesktopWindowLoads(t *testing.T) {
 	if err := <-interaction; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// autoCancelLinuxClosePrompt makes close-prompting tests deterministic: the
+// confirmation dialog is answered with the default safe choice (stay open).
+func autoCancelLinuxClosePrompt(t *testing.T) {
+	t.Helper()
+	old := linuxShowCloseConfirmation
+	linuxShowCloseConfirmation = func(_ int64, _ uintptr, _ string, done func(bool)) {
+		done(false)
+	}
+	t.Cleanup(func() { linuxShowCloseConfirmation = old })
 }
 
 func nativeTestOpenScript(t *testing.T) (marker string) {
@@ -840,6 +852,7 @@ func nativeReport(w glaze.WebView, key string) {
 }
 
 func TestNativeDesktopCloseRequiresCleanSnapshot(t *testing.T) {
+	autoCancelLinuxClosePrompt(t)
 	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
 		t.Skip("requires an isolated display and WebKitGTK runtime")
 	}
@@ -911,6 +924,7 @@ func TestNativeDesktopCloseRequiresCleanSnapshot(t *testing.T) {
 }
 
 func TestNativeDesktopCloseXButtonDuringTypingWithDelayedSave(t *testing.T) {
+	autoCancelLinuxClosePrompt(t)
 	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
 		t.Skip("requires an isolated display, WebKitGTK, a window manager and xdotool")
 	}
@@ -1025,6 +1039,7 @@ func TestNativeDesktopCloseXButtonDuringTypingWithDelayedSave(t *testing.T) {
 }
 
 func TestNativeDesktopCloseAltF4FailedSaveKeepsDraft(t *testing.T) {
+	autoCancelLinuxClosePrompt(t)
 	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
 		t.Skip("requires an isolated display, WebKitGTK, a window manager and xdotool")
 	}
@@ -1150,6 +1165,7 @@ func TestNativeDesktopCloseAltF4FailedSaveKeepsDraft(t *testing.T) {
 }
 
 func TestNativeDesktopCloseSignalUsesSameCleanProtocol(t *testing.T) {
+	autoCancelLinuxClosePrompt(t)
 	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
 		t.Skip("requires an isolated display and WebKitGTK runtime")
 	}
@@ -1349,4 +1365,170 @@ type nativeSmokeUnexpectedDownload struct{}
 
 func (nativeSmokeUnexpectedDownload) Error() string {
 	return "external link failed or WebKit download was not prevented"
+}
+
+func TestNativeDesktopDeadRendererAllowsClose(t *testing.T) {
+	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
+		t.Skip("requires an isolated display and WebKitGTK runtime")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	oldPrompt := linuxShowCloseConfirmation
+	prompted := make(chan string, 1)
+	linuxShowCloseConfirmation = func(_ int64, _ uintptr, message string, done func(bool)) {
+		prompted <- message
+		done(false)
+	}
+	t.Cleanup(func() { linuxShowCloseConfirmation = oldPrompt })
+
+	h := startNativeCloseHarness(t)
+	w, requestClose, cleanup, err := newLinuxDesktopWindow(h.origin+"/", nil)
+	if err != nil {
+		t.Fatalf("create native window: %v", err)
+	}
+	var terminateWebProcess func(uintptr)
+	sym, symErr := purego.Dlsym(purego.RTLD_DEFAULT, "webkit_web_view_terminate_web_process")
+	if symErr != nil || sym == 0 {
+		cleanup()
+		w.Destroy()
+		t.Skip("webkit_web_view_terminate_web_process unavailable")
+	}
+	purego.RegisterFunc(&terminateWebProcess, sym)
+	defer func() {
+		cleanup()
+		w.Destroy()
+		time.Sleep(250 * time.Millisecond)
+	}()
+	runDone := make(chan struct{})
+	interaction := make(chan error, 1)
+	go func() {
+		if q := h.waitReport(t, "ready", 10*time.Second); q == nil {
+			interaction <- nativeSmokeTimeout{}
+			w.Terminate()
+			return
+		}
+		viewErr := make(chan error, 1)
+		w.Dispatch(func() {
+			view, err := linuxFindWebView(uintptr(w.Window()), linuxGTK4Runtime())
+			if err != nil {
+				viewErr <- err
+				return
+			}
+			terminateWebProcess(view)
+			viewErr <- nil
+		})
+		if err := <-viewErr; err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+		requestClose()
+		select {
+		case <-runDone:
+			interaction <- nil
+		case msg := <-prompted:
+			interaction <- fmt.Errorf("dead renderer asked confirmation: %s", msg)
+			w.Terminate()
+		case <-time.After(1500 * time.Millisecond):
+			interaction <- fmt.Errorf("dead renderer did not allow close")
+			w.Terminate()
+		}
+	}()
+	w.Navigate(h.origin + "/")
+	w.Run()
+	close(runDone)
+	if err := <-interaction; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNativeDesktopUnresponsiveRendererPromptsAfterTimeout(t *testing.T) {
+	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
+		t.Skip("requires an isolated display and WebKitGTK runtime")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	oldPrompt := linuxShowCloseConfirmation
+	prompts := make(chan string, 2)
+	var promptCount atomic.Int32
+	linuxShowCloseConfirmation = func(_ int64, _ uintptr, message string, done func(bool)) {
+		prompts <- message
+		n := promptCount.Add(1)
+		// First timeout: default answer keeps the window open; second confirms.
+		done(n > 1)
+	}
+	t.Cleanup(func() { linuxShowCloseConfirmation = oldPrompt })
+
+	h := startNativeCloseHarness(t)
+	ctrl, err := newLinuxDesktopWindowWithOptions(h.origin+"/", linuxDesktopWindowOptions{
+		queryTimeout:  250 * time.Millisecond,
+		promptTimeout: 2 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("create native window: %v", err)
+	}
+	defer func() {
+		ctrl.cleanup()
+		ctrl.view.Destroy()
+		time.Sleep(250 * time.Millisecond)
+	}()
+	runDone := make(chan struct{})
+	interaction := make(chan error, 1)
+	go func() {
+		if q := h.waitReport(t, "ready", 10*time.Second); q == nil {
+			interaction <- nativeSmokeTimeout{}
+			ctrl.view.Terminate()
+			return
+		}
+		ctrl.view.Dispatch(func() {
+			ctrl.view.Eval(`window.__pubcraftDesktopBeginClose = function(){ while (true) {} };`)
+		})
+		time.Sleep(150 * time.Millisecond)
+		ctrl.requestClose()
+		select {
+		case msg := <-prompts:
+			if !strings.Contains(msg, "non risponde") || !strings.Contains(msg, "Resta aperta") || !strings.Contains(msg, "Chiudi comunque") {
+				interaction <- fmt.Errorf("timeout prompt unexpected: %q", msg)
+				ctrl.view.Terminate()
+				return
+			}
+		case <-time.After(3 * time.Second):
+			interaction <- fmt.Errorf("timeout did not show confirmation")
+			ctrl.view.Terminate()
+			return
+		}
+		select {
+		case <-runDone:
+			interaction <- fmt.Errorf("timeout cancel closed the window")
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+		ctrl.requestClose()
+		select {
+		case msg := <-prompts:
+			if !strings.Contains(msg, "Chiudi comunque") {
+				interaction <- fmt.Errorf("second prompt unexpected: %q", msg)
+				ctrl.view.Terminate()
+				return
+			}
+		case <-time.After(3 * time.Second):
+			interaction <- fmt.Errorf("second timeout did not prompt")
+			ctrl.view.Terminate()
+			return
+		}
+		select {
+		case <-runDone:
+			interaction <- nil
+		case <-time.After(3 * time.Second):
+			interaction <- fmt.Errorf("explicit close-anyway did not close")
+			ctrl.view.Terminate()
+		}
+	}()
+	ctrl.view.Navigate(desktopEditorURL(h.origin + "/"))
+	ctrl.view.Run()
+	close(runDone)
+	if err := <-interaction; err != nil {
+		t.Fatal(err)
+	}
 }

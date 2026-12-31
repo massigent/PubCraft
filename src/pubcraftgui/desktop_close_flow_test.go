@@ -52,27 +52,32 @@ func TestDesktopCloseFlowCleanCloseSkipsUnfreeze(t *testing.T) {
 	}
 }
 
-func TestDesktopCloseFlowDirtyStaysOpenAndCanRetry(t *testing.T) {
+func TestDesktopCloseFlowDirtyPromptsThenCancelRetryAndConfirm(t *testing.T) {
 	queries := make(chan int64, 2)
+	prompts := make(chan desktopClosePrompt, 2)
 	unfrozen := make(chan int64, 2)
 	terminated := make(chan struct{}, 2)
-	flow := newTestCloseFlow(func(token int64) {
-		queries <- token
-	}, func(token int64) {
-		unfrozen <- token
-	}, func() {
-		terminated <- struct{}{}
+	flow := newDesktopCloseFlow(desktopCloseFlowOptions{
+		query:        func(token int64) { queries <- token },
+		unfreeze:     func(token int64) { unfrozen <- token },
+		promptDetail: func(_ int64, p desktopClosePrompt) { prompts <- p },
+		terminate:    func() { terminated <- struct{}{} },
+		queryTimeout: 50 * time.Millisecond,
 	})
-
 	flow.Requested()
 	first := <-queries
-	flow.Report(first, true)
+	flow.ReportReasons(first, true, []string{"chapter-dirty"})
 	if got := <-unfrozen; got != first {
-		t.Fatalf("unfreeze token = %d, want %d", got, first)
+		t.Fatalf("dirty unfreeze token = %d, want %d", got, first)
 	}
+	prompt := <-prompts
+	if len(prompt.Reasons) != 1 || prompt.Reasons[0] != "chapter-dirty" {
+		t.Fatalf("prompt reasons = %v", prompt.Reasons)
+	}
+	flow.Decision(first, false)
 	select {
 	case <-terminated:
-		t.Fatal("dirty close terminated the window")
+		t.Fatal("cancel terminated the window")
 	case <-time.After(10 * time.Millisecond):
 	}
 
@@ -81,16 +86,14 @@ func TestDesktopCloseFlowDirtyStaysOpenAndCanRetry(t *testing.T) {
 	if second == first {
 		t.Fatalf("retry reused token %d", second)
 	}
-	flow.Report(second, false)
+	flow.Report(second, true)
+	<-unfrozen
+	<-prompts
+	flow.Decision(second, true)
 	select {
 	case <-terminated:
 	case <-time.After(time.Second):
-		t.Fatal("clean retry did not terminate")
-	}
-	select {
-	case got := <-unfrozen:
-		t.Fatalf("clean retry unfroze token %d", got)
-	default:
+		t.Fatal("confirmed dirty close did not terminate")
 	}
 }
 
@@ -98,12 +101,13 @@ func TestDesktopCloseFlowErrorStaysOpenAndUnfreezes(t *testing.T) {
 	queries := make(chan int64, 1)
 	unfrozen := make(chan int64, 1)
 	terminated := make(chan struct{}, 1)
-	flow := newTestCloseFlow(func(token int64) {
-		queries <- token
-	}, func(token int64) {
-		unfrozen <- token
-	}, func() {
-		terminated <- struct{}{}
+	prompted := make(chan struct{}, 1)
+	flow := newDesktopCloseFlow(desktopCloseFlowOptions{
+		query:        func(token int64) { queries <- token },
+		unfreeze:     func(token int64) { unfrozen <- token },
+		prompt:       func(int64) { prompted <- struct{}{} },
+		terminate:    func() { terminated <- struct{}{} },
+		queryTimeout: 50 * time.Millisecond,
 	})
 	flow.Requested()
 	token := <-queries
@@ -114,6 +118,8 @@ func TestDesktopCloseFlowErrorStaysOpenAndUnfreezes(t *testing.T) {
 	select {
 	case <-terminated:
 		t.Fatal("error path terminated the window")
+	case <-prompted:
+		t.Fatal("error path prompted")
 	default:
 	}
 	// A stale clean answer after the error must not close or unfreeze again.
@@ -127,27 +133,47 @@ func TestDesktopCloseFlowErrorStaysOpenAndUnfreezes(t *testing.T) {
 	}
 }
 
-func TestDesktopCloseFlowTimeoutUnfreezesInsteadOfPrompting(t *testing.T) {
+func TestDesktopCloseFlowTimeoutUnfreezesAndAsksConfirmation(t *testing.T) {
 	unfrozen := make(chan int64, 1)
 	terminated := make(chan struct{}, 1)
-	prompted := make(chan int64, 1)
+	prompts := make(chan desktopClosePrompt, 1)
+	decisions := make(chan int64, 1)
 	flow := newDesktopCloseFlow(desktopCloseFlowOptions{
 		query:         func(int64) {},
 		unfreeze:      func(token int64) { unfrozen <- token },
-		prompt:        func(token int64) { prompted <- token },
+		promptDetail:  func(_ int64, p desktopClosePrompt) { prompts <- p },
 		terminate:     func() { terminated <- struct{}{} },
+		onDecision:    func(confirmed bool) { decisions <- 1 },
 		queryTimeout:  10 * time.Millisecond,
-		promptTimeout: 100 * time.Millisecond,
+		promptTimeout: 500 * time.Millisecond,
 	})
 	flow.Requested()
 	if token := <-unfrozen; token != 1 {
 		t.Fatalf("timeout unfreeze token = %d, want 1", token)
 	}
 	select {
-	case <-prompted:
-		t.Fatal("timeout must not offer a discard prompt")
+	case p := <-prompts:
+		if !p.TimedOut {
+			t.Fatal("timeout prompt must be marked TimedOut")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timeout did not prompt")
+	}
+	select {
 	case <-terminated:
-		t.Fatal("timeout must not close the window")
+		t.Fatal("timeout must not close the window without confirmation")
+	default:
+	}
+	// Default answer (or prompt timeout) keeps the window open.
+	flow.Decision(1, false)
+	select {
+	case <-decisions:
+	case <-time.After(time.Second):
+		t.Fatal("cancel decision was not reported")
+	}
+	select {
+	case <-terminated:
+		t.Fatal("cancel decision terminated the window")
 	default:
 	}
 	// A stale report from the timed-out query must not close or prompt again.
@@ -155,11 +181,29 @@ func TestDesktopCloseFlowTimeoutUnfreezesInsteadOfPrompting(t *testing.T) {
 	select {
 	case <-terminated:
 		t.Fatal("stale clean report closed after timeout")
-	case <-prompted:
-		t.Fatal("stale report prompted")
-	case got := <-unfrozen:
-		t.Fatalf("stale report unfroze token %d", got)
+	case <-prompts:
+		t.Fatal("stale report prompted twice")
 	default:
+	}
+}
+
+func TestDesktopCloseFlowTimeoutConfirmCloses(t *testing.T) {
+	prompts := make(chan int64, 1)
+	terminated := make(chan struct{}, 1)
+	flow := newDesktopCloseFlow(desktopCloseFlowOptions{
+		query:         func(int64) {},
+		prompt:        func(token int64) { prompts <- token },
+		terminate:     func() { terminated <- struct{}{} },
+		queryTimeout:  10 * time.Millisecond,
+		promptTimeout: time.Second,
+	})
+	flow.Requested()
+	token := <-prompts
+	flow.Decision(token, true)
+	select {
+	case <-terminated:
+	case <-time.After(time.Second):
+		t.Fatal("explicit confirm after timeout did not terminate")
 	}
 }
 
@@ -180,14 +224,63 @@ func TestDesktopCloseFlowIgnoresDuplicateAndStaleRequests(t *testing.T) {
 		t.Fatalf("token = %d, want 1", token)
 	}
 	flow.Report(token-1, false)
-	flow.Decision(token, true)
-	if unfreezes.Load() != 1 {
-		t.Fatalf("Decision unfreezes = %d, want 1", unfreezes.Load())
+	flow.Decision(token, true) // wrong state: ignored
+	if unfreezes.Load() != 0 {
+		t.Fatalf("Decision during check unfreezes = %d, want 0", unfreezes.Load())
 	}
 	select {
 	case got := <-queries:
 		t.Fatalf("unexpected second query %d", got)
 	default:
+	}
+}
+
+func TestDesktopCloseFlowDeadRendererAllowsClose(t *testing.T) {
+	var queries atomic.Int32
+	var unfreezes atomic.Int32
+	terminated := make(chan struct{}, 2)
+	flow := newTestCloseFlow(func(int64) { queries.Add(1) }, func(int64) { unfreezes.Add(1) }, func() { terminated <- struct{}{} })
+	flow.RendererGone()
+	if !flow.RendererDead() {
+		t.Fatal("RendererDead must report dead renderer")
+	}
+	flow.Requested()
+	select {
+	case <-terminated:
+	case <-time.After(time.Second):
+		t.Fatal("dead renderer did not allow close")
+	}
+	if queries.Load() != 0 || unfreezes.Load() != 0 {
+		t.Fatalf("dead renderer queried/unfroze page: queries=%d unfreezes=%d", queries.Load(), unfreezes.Load())
+	}
+}
+
+func TestDesktopCloseFlowRendererGoneDuringCheckTerminates(t *testing.T) {
+	queries := make(chan int64, 1)
+	terminated := make(chan struct{}, 1)
+	flow := newTestCloseFlow(func(token int64) { queries <- token }, func(int64) {}, func() { terminated <- struct{}{} })
+	flow.Requested()
+	<-queries
+	flow.RendererGone()
+	select {
+	case <-terminated:
+	case <-time.After(time.Second):
+		t.Fatal("renderer death during close check did not terminate")
+	}
+}
+
+func TestDesktopClosePromptMessagesAreExplicitAndDefaultSafe(t *testing.T) {
+	dirty := desktopClosePromptMessage(desktopClosePrompt{Reasons: []string{"chapter-dirty", "note-dirty"}})
+	for _, want := range []string{"modifiche non salvate", "chapter-dirty", "note-dirty", "Resta aperta", "Chiudi comunque", "perdere il testo non salvato"} {
+		if !strings.Contains(dirty, want) {
+			t.Fatalf("dirty prompt missing %q: %s", want, dirty)
+		}
+	}
+	timeout := desktopClosePromptMessage(desktopClosePrompt{TimedOut: true})
+	for _, want := range []string{"non risponde", "Resta aperta", "Chiudi comunque", "perdere il testo non salvato"} {
+		if !strings.Contains(timeout, want) {
+			t.Fatalf("timeout prompt missing %q: %s", want, timeout)
+		}
 	}
 }
 

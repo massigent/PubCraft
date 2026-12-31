@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"sync"
 	"time"
 )
@@ -10,15 +11,25 @@ const (
 	desktopClosePromptTimeout = 30 * time.Second
 )
 
+// desktopClosePrompt carries the reason shown in the explicit close
+// confirmation. TimedOut means the renderer did not answer the snapshot
+// request; Reasons lists the draft sources reported by the live page.
+type desktopClosePrompt struct {
+	TimedOut bool
+	Reasons  []string
+}
+
 type desktopCloseFlowOptions struct {
 	query      func(token int64)
 	unfreeze   func(token int64)
 	terminate  func()
 	onDecision func(confirmed bool)
-	// prompt and promptTimeout are retained only for source compatibility with
-	// the disabled Windows path. The first close protocol has no discard
-	// confirmation: any dirty, failed or stale snapshot stays open.
+	// prompt and promptDetail are alternative confirmation callbacks. The
+	// plain prompt is kept for compatibility; promptDetail receives why the
+	// close needs explicit confirmation.
 	prompt        func(token int64)
+	promptDetail  func(token int64, prompt desktopClosePrompt)
+	cancelPrompt  func(token int64)
 	queryTimeout  time.Duration
 	promptTimeout time.Duration
 }
@@ -26,17 +37,23 @@ type desktopCloseFlowOptions struct {
 // desktopCloseFlow coordinates the asynchronous close check without ever
 // allowing an unconfirmed path to discard editor state. A native close request
 // is always declined at first; the page freezes input and actions, reports its
-// live state, and only a clean, current answer terminates the window. Dirty,
-// failed, stale or timed-out checks unfreeze the page and keep the editor open.
+// live state, and only a clean, current answer terminates the window. A dirty
+// or timed-out check unfreezes the page and asks for explicit confirmation
+// (default: stay open). A dead web process allows the window to close without
+// waiting for JavaScript that can no longer answer.
 type desktopCloseFlow struct {
 	mu            sync.Mutex
 	state         closeFlowState
+	dead          bool
 	token         int64
 	timer         *time.Timer
 	queryTimeout  time.Duration
 	promptTimeout time.Duration
 	query         func(token int64)
 	unfreeze      func(token int64)
+	prompt        func(token int64)
+	promptDetail  func(token int64, prompt desktopClosePrompt)
+	cancelPrompt  func(token int64)
 	terminate     func()
 	onDecision    func(confirmed bool)
 }
@@ -46,6 +63,7 @@ type closeFlowState uint8
 const (
 	closeFlowIdle closeFlowState = iota
 	closeFlowChecking
+	closeFlowPrompting
 	closeFlowDone
 )
 
@@ -63,16 +81,38 @@ func newDesktopCloseFlow(opts desktopCloseFlowOptions) *desktopCloseFlow {
 		promptTimeout: promptTimeout,
 		query:         opts.query,
 		unfreeze:      opts.unfreeze,
+		prompt:        opts.prompt,
+		promptDetail:  opts.promptDetail,
+		cancelPrompt:  opts.cancelPrompt,
 		terminate:     opts.terminate,
 		onDecision:    opts.onDecision,
 	}
 }
 
-// Requested is the synchronous delete-event / close-request hook. It always
-// returns false: the native window must stay alive until the asynchronous
-// clean-state check has completed.
+// Requested is the synchronous delete-event / close-request hook. It returns
+// false: the native window must stay alive until the asynchronous check (or an
+// explicit confirmation) completes. If the web process is already dead there
+// is no page state left to check, so the window is allowed to close at once.
 func (f *desktopCloseFlow) Requested() bool {
 	f.mu.Lock()
+	if f.dead {
+		if f.state == closeFlowDone {
+			f.mu.Unlock()
+			return false
+		}
+		f.state = closeFlowDone
+		f.stopTimerLocked()
+		decision := f.onDecision
+		terminate := f.terminate
+		f.mu.Unlock()
+		if decision != nil {
+			decision(true)
+		}
+		if terminate != nil {
+			terminate()
+		}
+		return false
+	}
 	if f.state != closeFlowIdle {
 		f.mu.Unlock()
 		return false
@@ -92,9 +132,15 @@ func (f *desktopCloseFlow) Requested() bool {
 	return false
 }
 
-// Report receives the frozen snapshot from the page. Only a clean answer for
-// the current request may terminate; a dirty answer unfreezes and stays open.
+// Report receives the frozen snapshot from the page. Only a clean current
+// answer terminates; a dirty answer unfreezes the page and asks for explicit
+// confirmation before any text could be discarded.
 func (f *desktopCloseFlow) Report(token int64, dirty bool) {
+	f.ReportReasons(token, dirty, nil)
+}
+
+// ReportReasons is Report with the draft reasons shown in the confirmation.
+func (f *desktopCloseFlow) ReportReasons(token int64, dirty bool, reasons []string) {
 	f.mu.Lock()
 	if f.state != closeFlowChecking || f.token != token {
 		f.mu.Unlock()
@@ -102,16 +148,14 @@ func (f *desktopCloseFlow) Report(token int64, dirty bool) {
 	}
 	f.stopTimerLocked()
 	if dirty {
-		f.state = closeFlowIdle
+		f.state = closeFlowPrompting
+		f.timer = time.AfterFunc(f.promptTimeout, func() { f.promptTimedOut(token) })
 		unfreeze := f.unfreeze
-		decision := f.onDecision
 		f.mu.Unlock()
 		if unfreeze != nil {
 			unfreeze(token)
 		}
-		if decision != nil {
-			decision(false)
-		}
+		f.ask(token, desktopClosePrompt{Reasons: append([]string(nil), reasons...)})
 		return
 	}
 	f.state = closeFlowDone
@@ -126,14 +170,55 @@ func (f *desktopCloseFlow) Report(token int64, dirty bool) {
 	}
 }
 
-// ReportError handles any evaluation, parse or script failure: never treat an
+// ReportError handles an evaluation, parse or script failure: never treat an
 // unknown page state as clean; unfreeze and keep the window open for a retry.
 func (f *desktopCloseFlow) ReportError(token int64) {
 	f.fail(token)
 }
 
 func (f *desktopCloseFlow) queryTimedOut(token int64) {
-	f.fail(token)
+	f.mu.Lock()
+	if f.state != closeFlowChecking || f.token != token {
+		f.mu.Unlock()
+		return
+	}
+	f.state = closeFlowPrompting
+	f.stopTimerLocked()
+	f.timer = time.AfterFunc(f.promptTimeout, func() { f.promptTimedOut(token) })
+	unfreeze := f.unfreeze
+	f.mu.Unlock()
+	if unfreeze != nil {
+		unfreeze(token)
+	}
+	f.ask(token, desktopClosePrompt{TimedOut: true})
+}
+
+func (f *desktopCloseFlow) ask(token int64, prompt desktopClosePrompt) {
+	if f.promptDetail != nil {
+		f.promptDetail(token, prompt)
+		return
+	}
+	if f.prompt != nil {
+		f.prompt(token)
+		return
+	}
+	f.Decision(token, false)
+}
+
+func (f *desktopCloseFlow) promptTimedOut(token int64) {
+	f.mu.Lock()
+	if f.state != closeFlowPrompting || f.token != token {
+		f.mu.Unlock()
+		return
+	}
+	// No answer from the user: default to staying open and allow a retry.
+	f.state = closeFlowIdle
+	f.stopTimerLocked()
+	decision := f.onDecision
+	f.mu.Unlock()
+	if decision != nil {
+		decision(false)
+	}
 }
 
 func (f *desktopCloseFlow) fail(token int64) {
@@ -155,11 +240,70 @@ func (f *desktopCloseFlow) fail(token int64) {
 	}
 }
 
-// Decision is retained for the disabled Windows bridge. The first close
-// protocol never offers a discard confirmation, so a decision can never close
-// the window on its own; it only releases the frozen page.
+// RendererGone is called when WebKit reports that the web process died. The
+// page can no longer report or save anything; an in-flight close is allowed to
+// finish, and a later close request closes immediately.
+func (f *desktopCloseFlow) RendererGone() {
+	f.mu.Lock()
+	f.dead = true
+	if f.state != closeFlowChecking && f.state != closeFlowPrompting {
+		f.mu.Unlock()
+		return
+	}
+	token := f.token
+	wasPrompting := f.state == closeFlowPrompting
+	f.state = closeFlowDone
+	f.stopTimerLocked()
+	cancelPrompt := f.cancelPrompt
+	decision := f.onDecision
+	terminate := f.terminate
+	f.mu.Unlock()
+	if wasPrompting && cancelPrompt != nil {
+		cancelPrompt(token)
+	}
+	if decision != nil {
+		decision(true)
+	}
+	if terminate != nil {
+		terminate()
+	}
+}
+
+// RendererDead reports whether the web process has been reported dead.
+func (f *desktopCloseFlow) RendererDead() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.dead
+}
+
+// Decision receives the user's answer from the explicit close confirmation.
+// Only a confirmation for the active prompt may close the window.
 func (f *desktopCloseFlow) Decision(token int64, confirmed bool) {
-	f.fail(token)
+	f.mu.Lock()
+	if f.state != closeFlowPrompting || f.token != token {
+		f.mu.Unlock()
+		return
+	}
+	f.stopTimerLocked()
+	if !confirmed {
+		f.state = closeFlowIdle
+		decision := f.onDecision
+		f.mu.Unlock()
+		if decision != nil {
+			decision(false)
+		}
+		return
+	}
+	f.state = closeFlowDone
+	decision := f.onDecision
+	terminate := f.terminate
+	f.mu.Unlock()
+	if decision != nil {
+		decision(true)
+	}
+	if terminate != nil {
+		terminate()
+	}
 }
 
 func (f *desktopCloseFlow) stopTimerLocked() {
@@ -167,4 +311,20 @@ func (f *desktopCloseFlow) stopTimerLocked() {
 		f.timer.Stop()
 		f.timer = nil
 	}
+}
+
+func desktopClosePromptMessage(p desktopClosePrompt) string {
+	if p.TimedOut {
+		return "L'editor non risponde alla verifica di chiusura.\n\n" +
+			"\"Chiudi comunque\" può far perdere il testo non salvato. " +
+			"La scelta predefinita è \"Resta aperta\"."
+	}
+	reasons := strings.Join(p.Reasons, ", ")
+	if reasons == "" {
+		reasons = "modifiche non salvate"
+	}
+	return "La finestra non può essere chiusa: ci sono modifiche non salvate.\n" +
+		"Motivo: " + reasons + "\n\n" +
+		"\"Chiudi comunque\" farà perdere il testo non salvato. " +
+		"La scelta predefinita è \"Resta aperta\"."
 }

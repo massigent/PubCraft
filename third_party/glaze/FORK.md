@@ -27,3 +27,7 @@ PubCraft; upstream tests, demos and assets are omitted. Changes from v0.0.88:
 - Non-policy callers keep the upstream behaviour (including `OnNewWindow`).
 - With `NoBridge`, `Init` user scripts no longer receive the bridge bind script
   that references the absent `window.__webview__`.
+- `Options.OnWebProcessTerminated` connects WebKitGTK's
+  `web-process-terminated` signal, so a host with a close veto can stop
+  waiting for JavaScript after the renderer dies and allow the window to
+  close.
