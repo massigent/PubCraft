@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,18 +16,18 @@ import (
 
 func fakeBrowserOpener(t *testing.T) string {
 	t.Helper()
-	home := t.TempDir()
-	bin := filepath.Join(home, "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
+	marker := filepath.Join(t.TempDir(), "opened.txt")
+	previous := openPath
+	openPath = func(path string) error {
+		f, err := os.OpenFile(marker, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		_, err = fmt.Fprintf(f, "%s\n", path)
+		return err
 	}
-	marker := filepath.Join(home, "opened.txt")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"$PUBCRAFT_OPEN_MARKER\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "xdg-open"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("PUBCRAFT_OPEN_MARKER", marker)
+	t.Cleanup(func() { openPath = previous })
 	t.Setenv("DISPLAY", "")
 	t.Setenv("WAYLAND_DISPLAY", "")
 	return marker

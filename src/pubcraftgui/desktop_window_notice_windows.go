@@ -3,6 +3,7 @@
 package main
 
 import (
+	"runtime"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
@@ -11,10 +12,17 @@ import (
 var user32 = syscall.NewLazyDLL("user32.dll")
 var messageBoxW = user32.NewProc("MessageBoxW")
 
+// showDesktopNotice is best effort like the Unix helper: it never waits for
+// the dialog to be dismissed. A second launch (or an automated session with no
+// one to click OK) must not block startup or exit on the message box.
 func showDesktopNotice(message string) {
 	text := append(utf16.Encode([]rune(message)), 0)
 	title := append(utf16.Encode([]rune("PubCraft")), 0)
-	_, _, _ = messageBoxW.Call(0, uintptr(unsafe.Pointer(&text[0])), uintptr(unsafe.Pointer(&title[0])), 0x00000030)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		_, _, _ = messageBoxW.Call(0, uintptr(unsafe.Pointer(&text[0])), uintptr(unsafe.Pointer(&title[0])), 0x00000030)
+	}()
 }
 
 func showDesktopCloseConfirmation(owner uintptr) bool {

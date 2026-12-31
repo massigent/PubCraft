@@ -6590,8 +6590,12 @@ func sanitizeLinuxEnv(cmd *exec.Cmd) {
 	cmd.Env = filtered
 }
 
-// openPath apre un file con l'applicazione predefinita del sistema.
-func openPath(path string) error {
+// openPath apre un file con l'applicazione predefinita del sistema. È un
+// riferimento sostituibile nei test per verificare il lancio del browser senza
+// dipendere dagli strumenti di apertura della piattaforma.
+var openPath = openPathWithSystem
+
+func openPathWithSystem(path string) error {
 	switch runtime.GOOS {
 	case "darwin":
 		return exec.Command("open", path).Run()
