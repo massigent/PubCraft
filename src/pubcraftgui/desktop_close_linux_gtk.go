@@ -285,8 +285,16 @@ func linuxFindWebView(window uintptr, gtk4 bool) (uintptr, error) {
 		}
 	} else {
 		var getChildren func(uintptr) uintptr
+		var listLength func(uintptr) uint32
+		var listNthData func(uintptr, uint32) uintptr
 		var listFree func(uintptr)
 		if err := linuxResolveFunc("gtk_container_get_children", &getChildren); err != nil {
+			return 0, err
+		}
+		if err := linuxResolveFunc("g_list_length", &listLength); err != nil {
+			return 0, err
+		}
+		if err := linuxResolveFunc("g_list_nth_data", &listNthData); err != nil {
 			return 0, err
 		}
 		if err := linuxResolveFunc("g_list_free", &listFree); err != nil {
@@ -298,15 +306,12 @@ func linuxFindWebView(window uintptr, gtk4 bool) (uintptr, error) {
 				return nil
 			}
 			defer listFree(list)
-			var out []uintptr
-			for node := list; node != 0; {
-				entry := (*struct {
-					data uintptr
-					next uintptr
-					prev uintptr
-				})(unsafe.Pointer(node)) // #nosec G103 -- read GList nodes owned by GTK
-				out = append(out, entry.data)
-				node = entry.next
+			n := listLength(list)
+			out := make([]uintptr, 0, n)
+			for i := uint32(0); i < n; i++ {
+				if child := listNthData(list, i); child != 0 {
+					out = append(out, child)
+				}
 			}
 			return out
 		}
