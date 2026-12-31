@@ -103,3 +103,64 @@ func TestOpenRejectsMalformedChapterListWithoutSwitching(t *testing.T) {
 		t.Fatalf("status=%d vault=%s", w.Code, getVaultDir())
 	}
 }
+
+// URL paths are cleaned with path.Clean, not filepath.Clean: on Windows
+// filepath.Clean("/api/x") returns "\api\x", so the guard would not match any
+// endpoint. The regression is Windows-specific (on Linux the two cleaners are
+// identical for slash paths), so this table also runs on Linux as a guard that
+// every guarded endpoint matches its URL form and redundant-slash variants.
+func TestProjectGuardURLEndpointsUseSlashPaths(t *testing.T) {
+	structural := []string{
+		"newchapter", "deletechapter", "forget-chapter", "reorder", "setstyle",
+		"setfont", "setopening", "setchapterstart", "setrunningheads",
+		"setfrontmatternumbers", "setscenebreak", "addcover", "delcover",
+		"useasepubcover", "uploadimage", "settitle", "setchaptertitle",
+		"note-to-chapter", "note", "delnote",
+	}
+	for _, endpoint := range structural {
+		for _, method := range []string{http.MethodPost, http.MethodDelete, http.MethodPut} {
+			for _, target := range []string{"/api/" + endpoint, "//api//" + endpoint + "/"} {
+				if !isProjectMutation(method, target) {
+					t.Errorf("isProjectMutation(%s, %q) = false", method, target)
+				}
+			}
+		}
+		// Structural mutations must still reject a missing or stale vault origin.
+		setVault(t.TempDir())
+		called := false
+		handler := projectGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			called = true
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		r := httptest.NewRequest(http.MethodPost, "/api/"+endpoint, strings.NewReader("{}"))
+		r.Header.Set("X-PubCraft-Vault", t.TempDir())
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusConflict || called {
+			t.Fatalf("%s: stale origin accepted (status=%d called=%v)", endpoint, w.Code, called)
+		}
+	}
+	guarded := []string{
+		"save", "build", "publication-preview", "openat", "newproject", "import",
+		"importdocx", "import-manuscript", "settitle", "setchaptertitle",
+		"note-to-chapter", "closebook", "note", "delnote",
+	}
+	for _, endpoint := range guarded {
+		setVault(t.TempDir())
+		serialized := false
+		handler := projectGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if projectRequestMu.TryLock() {
+				projectRequestMu.Unlock()
+			} else {
+				serialized = true
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		r := httptest.NewRequest(http.MethodPost, "//api//"+endpoint+"/", strings.NewReader("{}"))
+		r.Header.Set("X-PubCraft-Vault", getVaultDir())
+		handler.ServeHTTP(httptest.NewRecorder(), r)
+		if !serialized {
+			t.Fatalf("%s: guarded endpoint was not serialized", endpoint)
+		}
+	}
+}

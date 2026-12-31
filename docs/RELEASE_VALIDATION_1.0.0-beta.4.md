@@ -9,7 +9,9 @@ pending. Beta.3 remains the latest published release until all gates pass.
 - Candidate version: `1.0.0-beta.4`; installer build number: `12`.
 - Branch: `release/1.0.0-beta.4`, created from `finestra-nativa` commit
   `a7f6ba0` ("Allow native window to start at /watch instead of rejecting it"),
-  plus the review fixes committed after `b72ec1d` on this branch.
+  plus the review fixes committed after `b72ec1d` on this branch, including the
+  Windows project-guard URL-path fix (`path.Clean`) and the restored Windows
+  Go test step.
 - Final release commit, tag `v1.0.0-beta.4`, CI run IDs, package provenance and
   SHA-256 checksums: pending. Nothing was pushed or published in this pass.
 
@@ -85,13 +87,24 @@ not expect a window or an instance lock. POSIX-shell-only Go test fixtures were
 marked to skip on Windows, and `TestServeApplicationWithoutWindow` exercises
 both browser and "native requested" paths without requiring a window.
 
-### Go tests are not executed on Windows in this release
+### Go tests on Windows (restored in this pass, not yet run on Windows)
 
 The step `go -C src/pubcraftgui test -tags webview -count=1 ./...` (added on
 this branch; `origin/main` never ran Go tests in the Windows job) was removed
 from the Windows job after the first Windows CI run (commit `698895a`) failed
-it. The job still runs the build, `go vet -tags webview ./...` and
-`scripts/smoke_release.py`. No individual test is skipped silently.
+it. The product defect behind those failures is now fixed in
+`src/pubcraftgui/projectguard.go`: URL paths are cleaned with `path.Clean`
+(slash-only) in `isProjectMutation` and `projectGuard`, while `filepath.Clean`
+is kept only for the filesystem vault paths in the origin check. On Windows the
+old `filepath.Clean("/api/x")` returned `\api\x`, so the switch lists of guarded
+and structural endpoints never matched and cross-project data protections were
+ineffective there.
+
+The Windows job now runs `go -C src/pubcraftgui test -tags webview -count=1
+./...` again with a `$LASTEXITCODE` check, followed by
+`go -C src/pubcraftgui vet -tags webview ./...` and `scripts/smoke_release.py`.
+The explanatory comment that kept tests disabled was removed. No individual
+test is skipped silently.
 
 Test-only failures caused by POSIX assumptions in the tests themselves were
 fixed in the tests (product behaviour is correct):
@@ -112,36 +125,30 @@ fixed in the tests (product behaviour is correct):
   Windows yields `D:\tmp\nuovo-manoscritto`. The test now computes the expected
   value with `filepath.Abs`.
 
-Still failing on Windows (NOT fixed in this release, pre-existing product
-defect present identically on `origin/main`):
+The five tests that failed because of the guard defect are covered by the fix:
 
 - `TestProjectGuardRejectsStaleAndMissingOrigin`
-  (`src/pubcraftgui/project_safety_test.go:53`)
+  (`src/pubcraftgui/project_safety_test.go`)
 - `TestProjectGuardLocksTransitionsAndWrites`
-  (`src/pubcraftgui/project_safety_test.go:78`)
+  (`src/pubcraftgui/project_safety_test.go`)
 - `TestForgetChapterRequiresMatchingVaultHeader`
-  (`src/pubcraftgui/project_notes_guard_test.go:147`)
-- `TestApiSetChapterStartAndGuard` (`src/pubcraftgui/round2_fixes_test.go:69`)
+  (`src/pubcraftgui/project_notes_guard_test.go`)
+- `TestApiSetChapterStartAndGuard` (`src/pubcraftgui/round2_fixes_test.go`)
 - `TestApiSetRunningHeadsAndFrontMatterNumbers`
-  (`src/pubcraftgui/round3_fixes_test.go:189`)
+  (`src/pubcraftgui/round3_fixes_test.go`)
 
-Root cause: `src/pubcraftgui/projectguard.go` cleans URL paths with
-`filepath.Clean` (`projectguard.go:17` in `isProjectMutation`,
-`projectguard.go:30` in `projectGuard`). On Windows `filepath.Clean("/api/x")`
-returns `\api\x` (backslash separator), so the switch lists of guarded and
-structural endpoints never match. Consequence on Windows: `isProjectMutation`
-returns false for every endpoint, `projectGuard` neither serialises project
-writes with `projectRequestMu` nor checks the `X-PubCraft-Vault` origin header,
-so cross-project data protections are ineffective there (and the two tests
-asserting `isProjectMutation("POST", "/api/...")` fail). The fix would be to
-clean URL paths with `path.Clean` (slash-only), but it changes product code
-and is therefore deferred out of this release; these five tests will keep
-failing on Windows until it is fixed.
+A new regression test, `TestProjectGuardURLEndpointsUseSlashPaths`
+(`src/pubcraftgui/project_safety_test.go`), checks every structural and guarded
+endpoint (including redundant-slash URL variants) and rejects stale origins.
+The Windows-specific `filepath.Clean` failure is not reproducible on Linux
+because the two cleaners behave identically for slashed paths there, so the
+local Linux run validates the fix's URL semantics and the test will exercise
+the Windows path when the Windows job runs.
 
 Local verification for this pass: `make check` on Linux passed, and
 `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C src/pubcraftgui test -tags
-webview -c ...` plus `... vet -tags webview ./...` passed (compile only; tests
-were not executed on Windows).
+webview -c ...`, `... vet -tags webview ./...` and `... build -tags webview
+...` passed (compile only; tests were not executed on Windows in this pass).
 
 ## Not yet executed / to do
 

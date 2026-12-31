@@ -25,7 +25,7 @@ These changes are in the shared `app.js` and therefore apply on macOS and Window
 
 ### Other platforms
 
-- **Windows:** the native window remains disabled; Windows builds still open the editor in the browser.
+- **Windows:** the native window remains disabled; Windows builds still open the editor in the browser. Cross-project protection (serialised project writes and rejection of requests from a stale or missing project) was ineffective on Windows through beta.3 because URL paths were cleaned with OS path rules; it is fixed in beta.4, and the Windows CI job runs the Go test suite again.
 - **macOS:** the native AppKit/WKWebView app window, Universal 2 binaries, macOS 13 minimum and macOS package are unchanged from beta.3; the shared `app.js` changes for chapter deletion, synopsis and preview links apply on macOS as well.
 
 Linux, Fedora, Windows and Universal macOS packages still require their normal CI build, package and test jobs for this release.
@@ -79,7 +79,7 @@ Queste modifiche sono nel file condiviso `app.js` e valgono quindi anche su macO
 
 ### Altre piattaforme
 
-- **Windows:** la finestra nativa resta disabilitata; le build Windows continuano ad aprire l'editor nel browser.
+- **Windows:** la finestra nativa resta disabilitata; le build Windows continuano ad aprire l'editor nel browser. La protezione tra progetti (scritture di progetto serializzate e rifiuto di richieste da un progetto obsoleto o mancante) è stata inefficace su Windows fino alla beta 3, perché i percorsi URL venivano normalizzati con le regole del filesystem; è corretta nella beta 4 e il job CI Windows esegue di nuovo la suite di test Go.
 - **macOS:** la finestra nativa AppKit/WKWebView, i binari Universal 2, il minimo macOS 13 e il pacchetto macOS restano invariati rispetto alla beta 3; le modifiche condivise di `app.js` per eliminazione capitoli, sinossi e link dell'anteprima valgono anche su macOS.
 
 Per questa release restano necessari i normali job CI di compilazione, pacchettizzazione e test per Linux, Fedora, Windows e macOS Universal.

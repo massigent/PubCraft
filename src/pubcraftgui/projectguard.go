@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"path"
 	"path/filepath"
 	"sync"
 )
@@ -10,11 +11,11 @@ import (
 // is insufficient if another request can switch vaults after the check.
 var projectRequestMu sync.Mutex
 
-func isProjectMutation(method, path string) bool {
+func isProjectMutation(method, requestPath string) bool {
 	if method != http.MethodPost && method != http.MethodDelete && method != http.MethodPut {
 		return false
 	}
-	clean := filepath.Clean(path)
+	clean := path.Clean(requestPath)
 	switch clean {
 	case "/api/newchapter", "/api/deletechapter", "/api/forget-chapter", "/api/reorder", "/api/setstyle",
 		"/api/setfont", "/api/setopening", "/api/setchapterstart", "/api/setrunningheads", "/api/setfrontmatternumbers", "/api/setscenebreak", "/api/addcover",
@@ -27,7 +28,7 @@ func isProjectMutation(method, path string) bool {
 
 func projectGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cleanPath := filepath.Clean(r.URL.Path)
+		cleanPath := path.Clean(r.URL.Path)
 		structural := isProjectMutation(r.Method, cleanPath)
 		guarded := structural
 		switch cleanPath {
