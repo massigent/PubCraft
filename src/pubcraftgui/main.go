@@ -6894,6 +6894,21 @@ func main() {
 	// Per un server: PUBCRAFTGUI_LISTEN=0.0.0.0:8080 (vedi README, sezione server).
 	listenAddr := os.Getenv("PUBCRAFTGUI_LISTEN")
 	launcherChild := os.Getenv("PUBCRAFTGUI_LAUNCHER_CHILD") == "1"
+	desktopLaunch := nativeDesktopEnabled() && !launcherChild && os.Getenv("PUBCRAFTGUI_LISTEN") == "" && os.Getenv("PUBCRAFTGUI_NO_BROWSER") != "1"
+	if desktopLaunch {
+		release, acquired, lockErr := acquireDesktopInstance()
+		if lockErr != nil {
+			fmt.Fprintf(os.Stderr, "Avviso: lock finestra desktop non disponibile; uso il browser: %v\n", lockErr)
+			desktopLaunch = false
+		} else if !acquired {
+			message := "PubCraft è già in esecuzione. Chiudi la finestra esistente prima di avviare un'altra istanza."
+			fmt.Fprintln(os.Stderr, message)
+			showDesktopNotice(message)
+			return
+		} else {
+			defer release()
+		}
+	}
 	if launcherChild || listenAddr == "" {
 		listenAddr = "127.0.0.1:0"
 	}
@@ -7059,18 +7074,12 @@ func main() {
 	if toolPath == "" {
 		fmt.Println("Nota: pubcraft non trovato — le azioni di pubblicazione sono disattivate.")
 	}
-	go func() {
-		time.Sleep(400 * time.Millisecond)
-		// Apriamo il browser solo per ascolti locali (su un server remoto
-		// non c'è nessuna interfaccia grafica: apri l'URL nel tuo browser).
-		if !launcherChild && isLocalListen(ln.Addr().String()) && os.Getenv("PUBCRAFTGUI_NO_BROWSER") != "1" {
-			targetURL := url
-			if watchMode && getVaultDir() != "" {
-				targetURL = url + "/watch"
-			}
-			openPath(targetURL)
-		}
-	}()
+	// Desktop builds launch a native window on Linux/Windows. Explicit server
+	// mode and the macOS launcher child retain the existing browser/launcher flow.
+	launchUI := !launcherChild && isLocalListen(ln.Addr().String()) && os.Getenv("PUBCRAFTGUI_NO_BROWSER") != "1"
+	if watchMode && getVaultDir() != "" && launchUI {
+		url += "/watch"
+	}
 	fmt.Fprintln(os.Stderr, "Ctrl-C per uscire.")
 	srv := &http.Server{
 		Handler: securityMiddleware(projectGuard(mux)),
@@ -7086,16 +7095,30 @@ func main() {
 		}()
 	}
 	go func() {
-		select {
-		case <-sigChan:
-		case <-parentGone:
+		for {
+			select {
+			case <-sigChan:
+				if desktopLaunch && requestNativeDesktopClose() {
+					// Keep HTTP and the editor alive until the native close path has
+					// run beforeunload / the explicit discard confirmation. If the
+					// user cancels, a later close or signal can try again.
+					continue
+				}
+			case <-parentGone:
+			}
+			removeInstanceDescriptor()
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = srv.Shutdown(ctx)
+			cancel()
+			return
 		}
-		removeInstanceDescriptor()
+	}()
+	shutdown := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
-	}()
-	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	}
+	if err := serveApplication(srv, ln, url, launchUI, desktopLaunch, shutdown); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(os.Stderr, "Server error: %v\n", err)
 	}
 	removeInstanceDescriptor()
