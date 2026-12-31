@@ -7029,16 +7029,42 @@ function hideNewChapterModal() {
   $("newChapterModal").classList.add("hidden");
 }
 
+// Explicitly deleting a chapter (or removing its missing-file entry) discards
+// that chapter's local draft state: invalidate queued/in-flight saves, clear the
+// pending autosave timer and reset dirty/revisions so no orphan draft can block
+// later navigation, saving or closing the native window.
+function resetChapterDraftState() {
+  chapterSaveGeneration++;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  savePromise = null;
+  dirty = false;
+  saveRevision = 0;
+  lastSavedRevision = 0;
+  chapterConflictPending = null;
+  fileVersion = "";
+  notifyClientDirty();
+}
+
 async function deleteChapter(c) {
   if (isProjectSwitching || isBuilding) return;
   if (!confirm(t("confirm_delete_chapter", { title: c.title }))) return;
+  const wasCurrent = currentFile === c.file;
+  if (wasCurrent) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
   try {
     const res = await api("/api/deletechapter", {
       method: "POST", body: JSON.stringify({ file: c.file }),
     });
-    state.book = res.book;
-    if (currentFile === c.file) {
+    if (wasCurrent) {
+      resetChapterDraftState();
       currentFile = "";
+      currentTitle = "";
+    }
+    state.book = res.book;
+    if (wasCurrent) {
       renderBook();
       updateDocVisibility();
       if (state.book.chapters.length) await openChapter(state.book.chapters[0].file);
@@ -7046,25 +7072,35 @@ async function deleteChapter(c) {
       renderBook();
     }
   } catch (e) {
+    if (wasCurrent && dirty) queueSave();
     showModal("Errore", String(e), [["Chiudi", hideModal]]);
   }
 }
 
 async function forgetMissingChapter(c) {
   if (isProjectSwitching || isBuilding) return;
+  const wasCurrent = currentFile === c.file;
+  if (wasCurrent) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
   try {
     const res = await api("/api/forget-chapter", {
       method: "POST", body: JSON.stringify({ file: c.file }),
     });
     if (res && res.book) {
-      state.book = res.book;
-      if (currentFile === c.file) {
+      if (wasCurrent) {
+        resetChapterDraftState();
         currentFile = "";
+        currentTitle = "";
       }
+      state.book = res.book;
       renderBook();
+      if (wasCurrent) updateDocVisibility();
       if (typeof currentViewMode !== "undefined" && currentViewMode === "cards") renderCorkboard();
     }
   } catch (e) {
+    if (wasCurrent && dirty) queueSave();
     showModal("Impossibile rimuovere la voce", String(e.message || e), [["Chiudi", hideModal]]);
   }
 }
@@ -9195,12 +9231,24 @@ function setNoteStatus(msg, isError = false) {
 }
 
 function resetNoteEditor() {
+  // Dropping the note editor (delete or explicit close/switch) must also drop
+  // its pending autosave queue, dirty flag and revision counters; otherwise a
+  // deleted/abandoned note leaves an orphan draft that blocks the native close.
+  noteSaveGeneration++;
+  noteNavId++;
+  clearTimeout(noteSaveTimer);
+  noteSaveTimer = null;
+  noteSavePromise = null;
+  isSavingNote = false;
+  isLoadingNote = false;
+  noteDirty = false;
+  noteRevision = 0;
+  lastSavedNoteRevision = 0;
   currentNoteVersion = "";
   if ($("noteTitleInput")) $("noteTitleInput").value = "";
   if ($("noteContentInput")) $("noteContentInput").value = "";
   setNoteInputsEditable(true);
   setNoteStatus("");
-  noteDirty = false;
   notifyClientDirty();
 }
 
@@ -9561,6 +9609,7 @@ async function deleteCurrentNote() {
             closeNotebookDrawer();
           }
         } catch (err) {
+          if (currentNoteFile === fileToDelete && noteDirty) queueSaveCurrentNote();
           showModal(t("modal_error"), String(err), [[t("modal_close"), hideModal]]);
         }
       }],
