@@ -35,8 +35,10 @@ gestures on http(s), mailto and the explicit local browser routes. Vault
 
 The native window starts hidden and the editor is **not** unlocked at WebKit's
 load commit. `app.js` sends an explicit ready signal (POST
-`/api/desktop-ready`) after initial state and chapter loading; only then does
-the window show and become interactive.
+`/api/desktop-ready`) after initial state and chapter loading; `watch.js` sends
+the same signal after its initial book data load for `--watch`; only then does
+the window show and become interactive. The descriptor mode is updated to
+`native` at that point and to `browser` on startup fallback.
 
 Before that ready signal, a window-creation error, initial navigation failure
 or an unresponsive/mute renderer (10-second ready timeout) destroys the hidden

@@ -124,4 +124,40 @@ function deferred() { let resolve; const promise = new Promise(r => resolve = r)
   windowListeners.get('pageshow')({ persisted:true }); assert.equal(streams.length,2);runQueued(); assert.equal(loads,3);
   streams[0].emit('change'); assert.equal(timers.size,0, 'obsolete stream must not schedule reloads');
   console.log('PASS: Watch retains unchanged PDFs on visibility return, catches hidden/reconnect changes and restores after bfcache');
+
+  // Watch page in the hidden native window must send the ready signal after
+  // initial data load, otherwise startup times out and falls back to browser.
+  const watchTail = watch.slice(watch.indexOf('function notifyNativeDesktopReady()'));
+  assert(watchTail.startsWith('function notifyNativeDesktopReady()'), 'watch ready function missing');
+  {
+    let releaseLoad;
+    const readyCalls = [];
+    const nativeTail = vm.createContext({
+      window: { __pubcraftNativeWindow: true },
+      loadBookData: () => new Promise(resolve => { releaseLoad = resolve; }),
+      initSSE() {},
+      fetch: (url, opts) => { readyCalls.push({ url, opts }); return Promise.resolve({ ok: true }); },
+    });
+    vm.runInContext(watchTail, nativeTail);
+    assert.equal(readyCalls.length, 0, 'watch must not signal ready before initial data load');
+    releaseLoad();
+    await new Promise(setImmediate);
+    assert.equal(readyCalls.length, 1, 'watch must signal ready once after load');
+    assert.equal(readyCalls[0].url, '/api/desktop-ready');
+    assert.equal(readyCalls[0].opts.method, 'POST');
+    assert.match(readyCalls[0].opts.headers['Content-Type'], /application\/json/);
+  }
+  {
+    let fetchCalls = 0;
+    const browserTail = vm.createContext({
+      window: {},
+      loadBookData: async () => {},
+      initSSE() {},
+      fetch: () => { fetchCalls++; return Promise.resolve({ ok: true }); },
+    });
+    vm.runInContext(watchTail, browserTail);
+    await new Promise(setImmediate);
+    assert.equal(fetchCalls, 0, 'browser watch must not post the native ready signal');
+  }
+  console.log('PASS: Watch sends the native ready signal only inside the native window after initial load');
 })().catch(error => { console.error(error); process.exitCode = 1; });

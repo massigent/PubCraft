@@ -775,6 +775,18 @@ $("btnPrint").addEventListener("click", () => {
   window.open("/api/watch/pdf", "_blank");
 });
 
+function notifyNativeDesktopReady() {
+  if (!window.__pubcraftNativeWindow) return;
+  try {
+    fetch("/api/desktop-ready", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      keepalive: true
+    }).catch(() => {});
+  } catch (_) {}
+}
+
 // Avvio
-loadBookData();
+loadBookData().then(notifyNativeDesktopReady);
 initSSE();
