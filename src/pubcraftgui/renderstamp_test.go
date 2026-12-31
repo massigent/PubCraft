@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +45,9 @@ func withPlatform(t *testing.T, id string) {
 // writeScript crea uno script eseguibile di test.
 func writeScript(t *testing.T, path, body string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture con script POSIX non eseguibile su Windows")
+	}
 	if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}

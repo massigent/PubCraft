@@ -16,6 +16,9 @@ import (
 func TestLauncherChildStdinLifetime(t *testing.T) {
 	root := t.TempDir()
 	binary := filepath.Join(root, "pubcraftgui")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
 	build := exec.Command("go", "build", "-o", binary, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)

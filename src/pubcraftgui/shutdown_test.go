@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -16,6 +17,9 @@ import (
 )
 
 func TestGracefulShutdownWithRealSIGTERM(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("SIGTERM non supportato su Windows")
+	}
 	// Costruisce un eseguibile temporaneo per testare il subprocess reale
 	tmpDir, err := os.MkdirTemp("", "pubcraft-shutdown-test-*")
 	if err != nil {

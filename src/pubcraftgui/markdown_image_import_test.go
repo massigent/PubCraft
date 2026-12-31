@@ -31,7 +31,7 @@ func TestResolveMarkdownImagesRejectsOutsideSymlinkAndNonImages(t *testing.T) {
 	}
 	// Symlink dentro la sorgente che punta al PNG fuori.
 	if err := os.Symlink(filepath.Join(outside, "secret.png"), filepath.Join(parent, "link.png")); err != nil {
-		t.Fatal(err)
+		t.Skipf("symlink non supportato su questo sistema: %v", err)
 	}
 	// Dentro la sorgente ma con contenuto non immagine.
 	if err := os.WriteFile(filepath.Join(parent, "fake.png"), []byte("questo non e' un png"), 0o644); err != nil {

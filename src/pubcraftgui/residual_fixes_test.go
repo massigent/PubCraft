@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -372,6 +373,9 @@ func TestImportSelectedFilesInitializesOnlyWhenMissing(t *testing.T) {
 
 func TestAutoInitDoesNotTreatUnreadableAsMissing(t *testing.T) {
 	isolateTestEnv(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("chmod POSIX non blocca la lettura su Windows")
+	}
 	if os.Geteuid() == 0 {
 		t.Skip("eseguito come root: i permessi non bloccano la lettura")
 	}
@@ -617,6 +621,9 @@ func TestWriteBookYAMLPreservesQuotedUUID(t *testing.T) {
 
 func TestEnsureBookUUIDWriteFailureIsExplicit(t *testing.T) {
 	isolateTestEnv(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("chmod POSIX non blocca la scrittura su Windows")
+	}
 	if os.Geteuid() == 0 {
 		t.Skip("eseguito come root: i permessi non bloccano la scrittura")
 	}
@@ -687,6 +694,9 @@ func TestPublicationPreviewPersistsUUIDBeforeRevision(t *testing.T) {
 	if bin, ok := optionalPubcraftBinary(); ok {
 		toolPath = bin
 	} else {
+		if runtime.GOOS == "windows" {
+			t.Skip("richiede la CLI C o una shell POSIX")
+		}
 		tool := filepath.Join(t.TempDir(), "fake-pubcraft")
 		writeTestFile(t, tool, "#!/bin/sh\nout=\"$3\"\nmkdir -p \"$(dirname \"$out\")\"\n: > \"$out\"\nexit 0\n")
 		if err := os.Chmod(tool, 0o755); err != nil {

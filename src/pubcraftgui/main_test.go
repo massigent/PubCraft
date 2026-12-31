@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -290,8 +291,8 @@ func TestBuildLocking(t *testing.T) {
 }
 
 func TestReviewStalePDF(t *testing.T) {
-	if os.Getenv("GOOS") == "windows" {
-		t.Skip()
+	if runtime.GOOS == "windows" {
+		t.Skip("richiede una shell POSIX")
 	}
 	d := t.TempDir()
 	browser := filepath.Join(d, "fake-browser")
@@ -420,6 +421,9 @@ func TestAuditLongPDFCount(t *testing.T) {
 }
 
 func TestAuditMalformedPDF(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("richiede una shell POSIX")
+	}
 	d := t.TempDir()
 	browser := filepath.Join(d, "fake-browser")
 	script := "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --print-to-pdf=*) p=${a#--print-to-pdf=} ;; esac; done\nprintf '%PDF-1.4\\n/Type /Pages /Count 1\\n' > \"$p\"\nhead -c 700 /dev/zero >> \"$p\"\n"
@@ -433,6 +437,9 @@ func TestAuditMalformedPDF(t *testing.T) {
 }
 
 func TestAuditRaceLastPrintHTML(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("richiede una shell POSIX")
+	}
 	d := t.TempDir()
 	previousTool := toolPath
 	t.Cleanup(func() { toolPath = previousTool })

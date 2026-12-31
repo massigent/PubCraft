@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -294,6 +295,9 @@ func buildFakeRenderPDF(t *testing.T, pages int, w, h float64, mapMarker string)
 
 func writeExecutableScript(t *testing.T, path, content string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture con script POSIX non eseguibile su Windows")
+	}
 	if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
 		t.Fatal(err)
 	}

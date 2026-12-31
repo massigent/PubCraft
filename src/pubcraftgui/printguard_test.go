@@ -406,6 +406,9 @@ func TestPublishPrintPDFCleansCandidateOnFailure(t *testing.T) {
 // TestPrintGeometryRejectsWebKitSnapshotE2E.
 func writeFakeGeometryEngine(t *testing.T, dir string, pdf []byte) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture con script POSIX non eseguibile su Windows")
+	}
 	payload := filepath.Join(dir, "wrong-geometry.pdf")
 	if err := os.WriteFile(payload, pdf, 0o600); err != nil {
 		t.Fatal(err)
@@ -434,6 +437,9 @@ cp "$FAKE_ENGINE_PDF" "$out"
 // (6x9 = 432x648 pt). Il PDF lo scrive il motore fittizio.
 func writeFakePrintCLI(t *testing.T, dir string) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture con script POSIX non eseguibile su Windows")
+	}
 	script := filepath.Join(dir, "fake-pubcraft")
 	body := `#!/bin/sh
 set -eu

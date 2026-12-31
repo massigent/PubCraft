@@ -66,10 +66,7 @@ func TestFrontmatterValuesMatchCLILoaderForBookYamlFileOnly(t *testing.T) {
 				t.Fatalf("GUI title/type=%q/%q, atteso %q/%q", b.Chapters[0].Title, b.Chapters[0].Type, tc.wantTitle, tc.wantType)
 			}
 			out := filepath.Join(dir, "print")
-			bin, err := filepath.Abs(filepath.Join("..", "..", "build", "pubcraft"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			bin := pubcraftBinary(t)
 			if output, err := exec.Command(bin, "build-print", dir, out).CombinedOutput(); err != nil {
 				t.Fatalf("build-print CLI: %v\n%s", err, output)
 			}
@@ -106,10 +103,7 @@ func TestFrontmatterScalarCLIParityLegacyForms(t *testing.T) {
 		{"duplicate-keys", "Primo\ntitle: \"Secondo \\q\"", "preface\ntype: null", "Secondo q", "null"},
 		{"duplicate-empty", "Primo\ntitle: \"\"", `chapter`, "", "chapter"},
 	}
-	bin, err := filepath.Abs(filepath.Join("..", "..", "build", "pubcraft"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	bin := pubcraftBinary(t)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -142,10 +136,7 @@ func TestFrontmatterScalarCLIParityLegacyForms(t *testing.T) {
 
 func assertCLIChapterClass(t *testing.T, dir, class string) {
 	t.Helper()
-	bin, err := filepath.Abs(filepath.Join("..", "..", "build", "pubcraft"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	bin := pubcraftBinary(t)
 	out := filepath.Join(dir, "print")
 	if output, err := exec.Command(bin, "build-print", dir, out).CombinedOutput(); err != nil {
 		t.Fatalf("build-print CLI: %v\n%s", err, output)
