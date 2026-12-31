@@ -7168,32 +7168,57 @@ async function deleteChapter(c) {
   }
 }
 
-async function forgetMissingChapter(c) {
+async function removeMissingChapterEntry(c) {
   if (isProjectSwitching || isBuilding) return;
-  const wasCurrent = currentFile === c.file;
-  if (wasCurrent) {
+  const deletedFile = c.file;
+  if (currentFile === deletedFile) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
   try {
     const res = await api("/api/forget-chapter", {
-      method: "POST", body: JSON.stringify({ file: c.file }),
+      method: "POST", body: JSON.stringify({ file: deletedFile }),
     });
     if (res && res.book) {
-      if (wasCurrent) {
+      const stillOnDeleted = currentFile === deletedFile;
+      if (stillOnDeleted) {
         resetChapterDraftState();
         currentFile = "";
         currentTitle = "";
       }
       state.book = res.book;
       renderBook();
-      if (wasCurrent) updateDocVisibility();
+      if (stillOnDeleted) updateDocVisibility();
       if (typeof currentViewMode !== "undefined" && currentViewMode === "cards") renderCorkboard();
     }
   } catch (e) {
-    if (wasCurrent && dirty) queueSave();
+    if (currentFile === deletedFile && dirty) queueSave();
     showModal("Impossibile rimuovere la voce", String(e.message || e), [["Chiudi", hideModal]]);
   }
+}
+
+async function forgetMissingChapter(c) {
+  if (isProjectSwitching || isBuilding) return;
+  const hasOpenText = currentFile === c.file && ta && String(ta.value || "").trim() !== "";
+  if (hasOpenText) {
+    const snapshot = {
+      file: c.file,
+      vault: (typeof currentFileVault !== "undefined" && currentFileVault) || (state && state.vault) || "",
+      content: ta.value,
+    };
+    showModal(
+      "File mancante",
+      `Il file "${c.file}" non è più nella cartella. Il testo di questo capitolo è aperto nell'editor:` +
+        ` rimuovendo la voce senza salvarlo come copia si perde l'unica copia del testo.`,
+      [
+        [t("chapter_conflict_copy"), async () => { await saveChapterConflictCopy(snapshot); }],
+        ["Rimuovi la voce", async () => { await removeMissingChapterEntry(c); }, "danger"],
+        [t("btn_cancel"), hideModal],
+      ],
+    );
+    return;
+  }
+  await removeMissingChapterEntry(c);
 }
 
 async function kindleBuild() {

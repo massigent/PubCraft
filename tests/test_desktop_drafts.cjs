@@ -56,6 +56,9 @@ function makeChapterContext(overrides = {}) {
     clearTimeout(id) { timers.delete(id); calls.cleared.push(id); },
     ...overrides,
   });
+  ctx.setState = () => {};
+  if (typeof overrides.setState === 'function') ctx.setState = overrides.setState;
+  vm.runInContext(slice('async function saveChapterConflictCopy(snapshot)', 'function saveNow()'), ctx);
   vm.runInContext(slice('// Explicitly deleting a chapter', 'async function kindleBuild()'), ctx);
   return { ctx, calls, timers };
 }
@@ -186,9 +189,12 @@ function makeNoteContext(overrides = {}) {
     assert.equal(calls.modals.length, 1);
   }
 
-  // 4. Missing chapter file removed from book list clears orphan draft state.
+  // 4. Missing chapter file removed from book list clears orphan draft state
+  // when the open editor has no text to preserve.
   {
-    const { ctx, calls } = makeChapterContext({ currentFile: '01.md', dirty: false, saveTimer: 7, saveRevision: 2 });
+    const { ctx, calls } = makeChapterContext({
+      currentFile: '01.md', dirty: false, saveTimer: 7, saveRevision: 2, ta: { value: '' },
+    });
     await vm.runInContext('forgetMissingChapter({file:"01.md", title:"One", missing:true})', ctx);
     assert.equal(ctx.currentFile, '');
     assert.equal(ctx.dirty, false);
@@ -197,8 +203,78 @@ function makeNoteContext(overrides = {}) {
     assert.equal(ctx.saveTimer, null);
     assert.equal(ctx.savePromise, null);
     assert.ok(ctx.chapterSaveGeneration > 5);
-    assert.equal(ctx.ta.value, 'PRECIOUS TEXT', 'removing a missing entry must not erase visible text');
     assert.equal(calls.modals.length, 0);
+  }
+
+  // 4b. Missing chapter open with text: cancelling a conflict leaves the only
+  // local copy in the editor; removing the entry must confirm and offer saving
+  // a copy instead of discarding it silently.
+  {
+    let forgetCalls = 0;
+    const copyWrites = [];
+    const { ctx, calls } = makeChapterContext({
+      currentFile: '01.md', dirty: true, ta: { value: 'ONLY COPY TEXT' },
+      api: async (endpoint, opts = {}) => {
+        if (endpoint === '/api/forget-chapter') {
+          forgetCalls++;
+          return { book: { chapters: [] } };
+        }
+        if (endpoint === '/api/newchapter') {
+          return { ok: true, file: '01 copy.md', book: { chapters: [{ file: '01.md', title: 'One' }, { file: '01 copy.md', title: 'One (conflict copy)' }] } };
+        }
+        if (endpoint.startsWith('/api/chapter?')) return { content: '', version: 'fresh-v1', vault: '/v' };
+        if (endpoint === '/api/save') {
+          const body = JSON.parse(opts.body);
+          copyWrites.push(body);
+          return { ok: true, version: 'copy-v1' };
+        }
+        throw new Error('unexpected api ' + endpoint);
+      },
+    });
+    await vm.runInContext('forgetMissingChapter({file:"01.md", title:"One", missing:true})', ctx);
+    assert.equal(forgetCalls, 0, 'must not forget a missing chapter with open text before confirmation');
+    assert.equal(ctx.currentFile, '01.md');
+    assert.equal(ctx.ta.value, 'ONLY COPY TEXT');
+    assert.equal(calls.modals.length, 1);
+    const actions = calls.modals[0][2];
+    const copyAction = actions.find((a) => a && a[0] === 'chapter_conflict_copy');
+    const removeAction = actions.find((a) => a && /Rimuovi la voce/i.test(a[0]));
+    assert(copyAction, 'save-as-copy action must be offered');
+    assert(removeAction, 'explicit remove action must be offered');
+    assert.equal(removeAction[2], 'danger', 'remove action must be marked as dangerous');
+    await copyAction[1]();
+    assert.equal(copyWrites.length, 1, 'saving a copy must write the editor text to the new chapter');
+    assert.equal(copyWrites[0].file, '01 copy.md');
+    assert.equal(copyWrites[0].content, 'ONLY COPY TEXT');
+    assert.equal(forgetCalls, 0, 'saving a copy must not remove the entry automatically');
+    assert.equal(ctx.currentFile, '01.md');
+    assert.equal(ctx.ta.value, 'ONLY COPY TEXT');
+    await removeAction[1]();
+    assert.equal(forgetCalls, 1, 'explicit confirmation removes the entry');
+    assert.equal(ctx.currentFile, '');
+  }
+
+  // 4c. A late forget response must not reset a chapter opened in the meantime.
+  {
+    let resolveForget;
+    const pending = new Promise((resolve) => { resolveForget = resolve; });
+    const { ctx } = makeChapterContext({
+      api: async (endpoint) => {
+        if (endpoint === '/api/forget-chapter') return pending;
+        throw new Error('unexpected api ' + endpoint);
+      },
+    });
+    const p = vm.runInContext('forgetMissingChapter({file:"01.md", title:"One", missing:true})', ctx);
+    ctx.currentFile = '02.md';
+    ctx.ta.value = 'DRAFT OF B';
+    ctx.dirty = true;
+    ctx.saveRevision = 7;
+    resolveForget({ book: { chapters: [{ file: '02.md', title: 'Two' }] } });
+    await p;
+    assert.equal(ctx.currentFile, '02.md');
+    assert.equal(ctx.ta.value, 'DRAFT OF B');
+    assert.equal(ctx.dirty, true);
+    assert.equal(ctx.saveRevision, 7);
   }
 
   // 5. Deleted note with modifications resets dirty/revision/timers/promise so
