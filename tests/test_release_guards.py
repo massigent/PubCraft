@@ -160,6 +160,10 @@ class CIWorkflowGuards(unittest.TestCase):
             self.assertIn('if [ -z "$tests" ]', text)
             self.assertIn('if [ "$ran" -eq 0 ]', text)
             self.assertIn('tests/fixtures/openbox-clearlooks-themerc', text)
+            # External executables used by the native tests: Xvfb/xvfb-run,
+            # openbox, xdotool, xwininfo/xprop (x11-utils), zip/unzip.
+            for package in ('xvfb', 'openbox', 'xdotool', 'x11-utils', 'zip', 'unzip'):
+                self.assertIn(package, text, f'{name} missing native test dependency {package}')
 
     def test_fedora_container_is_supported_and_documented(self):
         root = Path(__file__).resolve().parents[1]

@@ -21,7 +21,7 @@ jobs:
           go-version-file: .go-version
           cache-dependency-path: src/pubcraftgui/go.sum
       - name: Install build dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y musl-tools zip unzip squashfs-tools xvfb openbox xdotool libglib2.0-0 libgtk-3-0 libwebkit2gtk-4.1-0
+        run: sudo apt-get update -qq && sudo apt-get install -y musl-tools zip unzip squashfs-tools xvfb openbox xdotool x11-utils libglib2.0-0 libgtk-3-0 libwebkit2gtk-4.1-0
       - name: Compile and test actual release binaries
         run: |
           # CGO_ENABLED=0 applies to the release build. The purego GUI uses the

@@ -30,7 +30,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq build-essential zip unzip xvfb openbox xdotool libgtk-3-0 libwebkit2gtk-4.1-0
+          sudo apt-get install -y -qq build-essential zip unzip xvfb openbox xdotool x11-utils libgtk-3-0 libwebkit2gtk-4.1-0
 
       - name: Build CLI and GUI binaries
         run: |
