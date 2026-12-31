@@ -172,9 +172,9 @@ func defaultLinuxShowCloseConfirmation(token int64, parent uintptr, message stri
 			f.containerAdd(content, label)
 		}
 	}
-	f.addButton(dialog, "Resta aperta", 101)
+	f.addButton(dialog, "Resta aperta", -6)
 	f.addButton(dialog, "Chiudi comunque", 102)
-	f.dialogDefault(dialog, 101)
+	f.dialogDefault(dialog, -6)
 	data := linuxCloseDialogSeq.Add(1)
 	req := &linuxCloseDialogRequest{token: token, done: done}
 	linuxCloseDialogMu.Lock()
@@ -192,7 +192,7 @@ func defaultLinuxShowCloseConfirmation(token int64, parent uintptr, message stri
 	}
 	f.signalConnect(dialog, "destroy", linuxCloseDialogDestroyedFn, data, 0, 0)
 	f.widgetShowAll(dialog)
-	if stay := f.getForResponse(dialog, 101); stay != 0 {
+	if stay := f.getForResponse(dialog, -6); stay != 0 {
 		f.widgetGrabFocus(stay)
 	}
 	f.windowPresent(dialog)

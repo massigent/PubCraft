@@ -1532,3 +1532,111 @@ func TestNativeDesktopUnresponsiveRendererPromptsAfterTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func waitXWindowByTitle(t *testing.T, pattern string) string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		out, _ := exec.Command("xdotool", "search", "--onlyvisible", "--name", pattern).Output()
+		fields := strings.Fields(string(out))
+		if len(fields) > 0 {
+			return fields[len(fields)-1]
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("window matching %q not found", pattern)
+	return ""
+}
+
+func TestNativeDesktopDirtyCloseShowsReasonAndNeedsExplicitConfirm(t *testing.T) {
+	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
+		t.Skip("requires an isolated display, WebKitGTK, a window manager and xdotool")
+	}
+	if _, err := exec.LookPath("xdotool"); err != nil {
+		t.Skip("xdotool is not installed")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	h := startNativeCloseHarness(t)
+	w, requestClose, cleanup, err := newLinuxDesktopWindow(h.origin+"/", nil)
+	if err != nil {
+		t.Fatalf("create app-configured native window: %v", err)
+	}
+	defer func() {
+		cleanup()
+		w.Destroy()
+		time.Sleep(250 * time.Millisecond)
+	}()
+	runDone := make(chan struct{})
+	interaction := make(chan error, 1)
+	go func() {
+		if q := h.waitReport(t, "ready", 10*time.Second); q == nil {
+			interaction <- nativeSmokeTimeout{}
+			w.Terminate()
+			return
+		}
+		w.Dispatch(func() { w.Eval(`document.getElementById('editor').value = 'draft to keep'; window.__dirty = true;`) })
+		requestClose()
+		if begin := h.waitEvent(t, "begin", 3*time.Second); begin.Get("dirty") != "1" {
+			interaction <- fmt.Errorf("dirty snapshot = %v", begin)
+			w.Terminate()
+			return
+		}
+		if cancel := h.waitEvent(t, "cancel", 3*time.Second); cancel.Get("text") != "draft to keep" {
+			interaction <- fmt.Errorf("cancel lost text: %v", cancel)
+			w.Terminate()
+			return
+		}
+		dialog := waitXWindowByTitle(t, "conferma chiusura")
+		if err := exec.Command("xdotool", "windowactivate", "--sync", dialog).Run(); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		// Escape / the default choice must keep the window open.
+		if err := exec.Command("xdotool", "key", "Escape").Run(); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		select {
+		case <-runDone:
+			interaction <- fmt.Errorf("default close-anyway dismissed without choice")
+			return
+		case <-time.After(250 * time.Millisecond):
+		}
+		// A second request shows the confirmation again; Tab moves from the
+		// default "Resta aperta" to "Chiudi comunque", Return confirms it.
+		requestClose()
+		if begin := h.waitEvent(t, "begin", 3*time.Second); begin.Get("dirty") != "1" {
+			interaction <- fmt.Errorf("second dirty snapshot = %v", begin)
+			w.Terminate()
+			return
+		}
+		h.waitEvent(t, "cancel", 3*time.Second)
+		dialog = waitXWindowByTitle(t, "conferma chiusura")
+		if err := exec.Command("xdotool", "windowactivate", "--sync", dialog).Run(); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		if err := exec.Command("xdotool", "key", "Tab", "Return").Run(); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		select {
+		case <-runDone:
+			interaction <- nil
+		case <-time.After(4 * time.Second):
+			interaction <- fmt.Errorf("explicit close-anyway confirmation did not close")
+			w.Terminate()
+		}
+	}()
+	w.Navigate(h.origin + "/")
+	w.Run()
+	close(runDone)
+	if err := <-interaction; err != nil {
+		t.Fatal(err)
+	}
+}

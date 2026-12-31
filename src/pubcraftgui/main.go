@@ -7127,8 +7127,9 @@ func main() {
 			case <-sigChan:
 				if desktopLaunch && requestNativeDesktopClose() {
 					// Keep HTTP and the editor alive until the native close path has
-					// run beforeunload / the explicit discard confirmation. If the
-					// user cancels, a later close or signal can try again.
+					// checked the drafts and offered explicit confirmation when
+					// needed. If the user keeps the window open, a later close or
+					// signal can try again.
 					continue
 				}
 			case <-parentGone:

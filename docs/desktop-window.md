@@ -48,9 +48,14 @@ After the ready signal, failures do not trigger an automatic browser fallback,
 window close or page reload. A native close request (title-bar button, Alt+F4,
 catchable SIGINT/SIGTERM) is always vetoed first and asks the live page, through
 `evaluate_javascript`, for a frozen snapshot of all drafts (chapter, notes,
-synopsis, renames, IME, loading/building state). Only a clean, current answer
-closes the window; dirty, failed, stale or timed-out checks unfreeze the page and
-keep the window and server open. There is no discard-confirmation path.
+synopsis, renames, IME, loading/building state, open new-chapter/report forms
+and in-flight project mutations). Only a clean, current answer closes the
+window. A dirty snapshot or an unresponsive renderer (query timeout) unfreezes
+the page and shows a native confirmation with the reason, defaulting to
+"Resta aperta"; only the explicit "Chiudi comunque" choice warns about losing
+unsaved text and closes the window. A web-process crash/termination is reported
+by WebKitGTK's `web-process-terminated` signal and lets the window close
+without waiting for the dead renderer.
 
 ## Export
 
