@@ -50,8 +50,11 @@ func TestDesktopWindowOrigin(t *testing.T) {
 	if err != nil || origin != "http://127.0.0.1:4567" {
 		t.Fatalf("origin = %q, %v", origin, err)
 	}
-	if got := desktopEditorURL("http://127.0.0.1:4567/watch"); got != "http://127.0.0.1:4567/" {
-		t.Fatalf("editor URL = %q", got)
+	if got := desktopEditorURL("http://127.0.0.1:4567/watch"); got != "http://127.0.0.1:4567/watch" {
+		t.Fatalf("watch URL = %q", got)
+	}
+	if origin, err := desktopWindowOrigin("http://127.0.0.1:4567/watch"); err != nil || origin != "http://127.0.0.1:4567" {
+		t.Fatalf("watch origin = %q, %v", origin, err)
 	}
 	for _, raw := range []string{
 		"https://127.0.0.1:4567",
@@ -59,6 +62,7 @@ func TestDesktopWindowOrigin(t *testing.T) {
 		"http://127.0.0.2:4567",
 		"http://127.0.0.1",
 		"http://127.0.0.1:4567/path",
+		"http://127.0.0.1:4567/watch/",
 		"http://user@127.0.0.1:4567",
 		"file:///tmp/book",
 	} {

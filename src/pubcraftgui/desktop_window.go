@@ -159,26 +159,31 @@ func serveBrowser(server *http.Server, listener net.Listener, targetURL string, 
 }
 
 // desktopWindowOrigin extracts the exact loopback origin of the editor. The
-// native window only trusts http://127.0.0.1:<port>, never another loopback
-// spelling or an explicit port:0.
+// native window only trusts http://127.0.0.1:<port> with the editor root or
+// the optional Live Watch entry (/watch), never another loopback spelling or
+// an explicit port:0.
 func desktopWindowOrigin(appURL string) (string, error) {
 	u, err := url.Parse(appURL)
 	if err != nil {
 		return "", fmt.Errorf("URL applicazione non valido: %w", err)
 	}
 	if u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.User != nil ||
-		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		(u.Path != "" && u.Path != "/" && u.Path != "/watch") || u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("origine applicazione non consentita: %q", appURL)
 	}
 	return "http://" + u.Host, nil
 }
 
 func desktopEditorURL(appURL string) string {
-	u, err := url.Parse(appURL)
-	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.User != nil {
+	origin, err := desktopWindowOrigin(appURL)
+	if err != nil {
 		return appURL
 	}
-	return "http://" + u.Host + "/"
+	u, err := url.Parse(appURL)
+	if err == nil && u.Path == "/watch" {
+		return origin + "/watch"
+	}
+	return origin + "/"
 }
 
 // allowedDesktopBrowserURL is the explicit allowlist for native-window link

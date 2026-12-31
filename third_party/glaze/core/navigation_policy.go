@@ -15,7 +15,7 @@ type NavigationPolicy struct {
 	// "http://127.0.0.1:4567". Only http://127.0.0.1:<port> is accepted.
 	Origin string
 	// InitialURL is the one URL the main frame may load, and only for its
-	// first navigation. It must be the editor root: Origin + "/".
+	// first navigation. It must be Origin + "/" or Origin + "/watch".
 	InitialURL string
 	// FramePrefixes lists same-origin path prefixes that subframes (preview
 	// panes) may load. Main-frame navigation is never allowed to these URLs.
@@ -51,8 +51,8 @@ func newNavigationPolicy(p *NavigationPolicy) (*navigationPolicy, error) {
 	if p.Origin != origin {
 		return nil, fmt.Errorf("webview: navigation policy origin must be canonical %q, got %q", origin, p.Origin)
 	}
-	if p.InitialURL != origin+"/" {
-		return nil, fmt.Errorf("webview: navigation policy initial URL must be %q, got %q", origin+"/", p.InitialURL)
+	if p.InitialURL != origin+"/" && p.InitialURL != origin+"/watch" {
+		return nil, fmt.Errorf("webview: navigation policy initial URL must be %q or %q, got %q", origin+"/", origin+"/watch", p.InitialURL)
 	}
 	prefixes := make([]string, 0, len(p.FramePrefixes))
 	for _, prefix := range p.FramePrefixes {
@@ -68,7 +68,7 @@ func newNavigationPolicy(p *NavigationPolicy) (*navigationPolicy, error) {
 	return &navigationPolicy{
 		origin:        origin,
 		host:          u.Host,
-		initialURL:    origin + "/",
+		initialURL:    p.InitialURL,
 		framePrefixes: prefixes,
 		onExternal:    p.OnExternalRequest,
 	}, nil
@@ -78,14 +78,14 @@ func (p *navigationPolicy) sameOrigin(u *url.URL) bool {
 	return u.Scheme == "http" && u.Host == p.host && u.User == nil
 }
 
-// isInitial reports whether raw is exactly the editor root URL at the exact
+// isInitial reports whether raw is exactly the policy initial URL at the exact
 // origin, with no credentials, query or fragment.
 func (p *navigationPolicy) isInitial(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || !p.sameOrigin(u) {
 		return false
 	}
-	return u.Path == "/" && u.RawQuery == "" && u.Fragment == "" && u.String() == p.initialURL
+	return u.RawQuery == "" && u.Fragment == "" && u.String() == p.initialURL
 }
 
 // isAllowedFrameURL reports whether raw is a same-origin URL under one of the

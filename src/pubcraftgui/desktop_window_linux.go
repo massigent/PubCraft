@@ -60,6 +60,7 @@ func newLinuxDesktopWindowWithOptions(appURL string, opts linuxDesktopWindowOpti
 	if err != nil {
 		return nil, err
 	}
+	initialURL := desktopEditorURL(appURL)
 	var w glaze.WebView
 	var closeHandler *linuxGTKCloseHandler
 	var flow *desktopCloseFlow
@@ -110,7 +111,7 @@ func newLinuxDesktopWindowWithOptions(appURL string, opts linuxDesktopWindowOpti
 		OnNavigation:    opts.onNavigation,
 		NavigationPolicy: &glaze.NavigationPolicy{
 			Origin:        origin,
-			InitialURL:    origin + "/",
+			InitialURL:    initialURL,
 			FramePrefixes: []string{"/api/publication-preview/"},
 			OnExternalRequest: func(target string) bool {
 				if !allowedDesktopBrowserURL(target, origin) &&

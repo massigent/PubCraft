@@ -20,7 +20,7 @@ func TestNavigationPolicyValidation(t *testing.T) {
 		{"other loopback", func(p *NavigationPolicy) { p.Origin = "http://127.0.0.2:4567" }},
 		{"no port", func(p *NavigationPolicy) { p.Origin = "http://127.0.0.1" }},
 		{"origin path", func(p *NavigationPolicy) { p.Origin = "http://127.0.0.1:4567/" }},
-		{"initial not root", func(p *NavigationPolicy) { p.InitialURL = "http://127.0.0.1:4567/watch" }},
+		{"initial not allowed", func(p *NavigationPolicy) { p.InitialURL = "http://127.0.0.1:4567/other" }},
 		{"initial other origin", func(p *NavigationPolicy) { p.InitialURL = "http://127.0.0.1:4568/" }},
 		{"no frame prefix", func(p *NavigationPolicy) { p.FramePrefixes = nil }},
 		{"root frame prefix", func(p *NavigationPolicy) { p.FramePrefixes = []string{"/"} }},
@@ -87,5 +87,14 @@ func TestNavigationPolicyValidation(t *testing.T) {
 	}
 	if !p.isFrameAboutURL("about:srcdoc") || p.isFrameAboutURL("about:blank") {
 		t.Fatal("unexpected about frame policy")
+	}
+	watch := valid()
+	watch.InitialURL = "http://127.0.0.1:4567/watch"
+	wp, err := newNavigationPolicy(watch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !wp.isInitial("http://127.0.0.1:4567/watch") || wp.isInitial("http://127.0.0.1:4567/") || wp.isInitial("http://127.0.0.1:4567/watch/") {
+		t.Fatal("watch initial URL policy mismatch")
 	}
 }

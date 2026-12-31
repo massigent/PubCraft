@@ -21,8 +21,9 @@ falls back to the system browser before the editor becomes writable.
 ## Confinement
 
 Navigation is confined by WebKitGTK's `decide-policy` in the local glaze fork:
-only the exact loopback origin is allowed, the editor root may commit once as
-the first main document, preview subframes may load only their explicit path
+only the exact loopback origin is allowed, the editor root (or `/watch` when
+started with `--watch`) may commit once as the first main document, preview
+subframes may load only their explicit path
 prefixes (plus `about:srcdoc`), main responses are rechecked before commit, and
 popups are always cancelled. The Linux JS-to-Go bridge is removed
 (`NoBridge`); a small document-start script only sets the native-window marker

@@ -401,3 +401,76 @@ func TestNativeDesktopExportUsesBrowserAndKeepsExistingFile(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNativeDesktopWatchInitialPathLoads(t *testing.T) {
+	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
+		t.Skip("requires an isolated display and WebKitGTK runtime")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := "http://" + listener.Addr().String()
+	var rootHits atomic.Int32
+	loaded := make(chan string, 1)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		rootHits.Add(1)
+		_, _ = io.WriteString(w, "unexpected root")
+	})
+	mux.HandleFunc("/watch", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, `<!doctype html><title>watch</title><script>fetch('/loaded?path=' + encodeURIComponent(location.pathname));</script>`)
+	})
+	mux.HandleFunc("/loaded", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case loaded <- r.URL.Query().Get("path"):
+		default:
+		}
+		_, _ = io.WriteString(w, "ok")
+	})
+	server := &http.Server{Handler: mux}
+	serverDone := make(chan error, 1)
+	go func() { serverDone <- server.Serve(listener) }()
+
+	w, _, cleanup, err := newLinuxDesktopWindow(origin+"/watch", nil)
+	if err != nil {
+		_ = server.Close()
+		<-serverDone
+		t.Fatalf("create watch native window: %v", err)
+	}
+	defer func() {
+		cleanup()
+		w.Destroy()
+		time.Sleep(250 * time.Millisecond)
+	}()
+	interaction := make(chan error, 1)
+	go func() {
+		select {
+		case path := <-loaded:
+			if path != "/watch" {
+				interaction <- fmt.Errorf("native watch path = %q, want /watch", path)
+			} else {
+				interaction <- nil
+			}
+		case <-time.After(10 * time.Second):
+			interaction <- nativeSmokeTimeout{}
+		}
+		w.Terminate()
+	}()
+	w.Navigate(desktopEditorURL(origin + "/watch"))
+	w.Run()
+	_ = server.Close()
+	if err := <-serverDone; err != nil && err != http.ErrServerClosed {
+		t.Errorf("HTTP server returned %v", err)
+	}
+	if err := <-interaction; err != nil {
+		t.Fatal(err)
+	}
+	if got := rootHits.Load(); got != 0 {
+		t.Fatalf("watch startup hit root %d times", got)
+	}
+}
