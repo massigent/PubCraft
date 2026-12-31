@@ -6399,6 +6399,46 @@ async function refreshStyle() {
   sceneBreakCssText = sceneBreakText;
 }
 
+// Links in the sandboxed srcdoc preview cannot open popups or top-level tabs
+// (the iframe has only allow-same-origin). Delegate their clicks in the parent
+// so https/mailto and target=_blank still reach window.open / the native
+// external-link policy, while ordinary relative links stay inside the preview.
+function handlePreviewLinkClick(event) {
+  try {
+    const node = event && event.target && event.target.nodeType === 1
+      ? event.target
+      : event && event.target && event.target.parentElement;
+    const anchor = node && node.closest ? node.closest("a[href]") : null;
+    if (!anchor) return;
+    const raw = String(anchor.getAttribute("href") || "").trim();
+    if (!raw) return;
+    const targetBlank = String(anchor.getAttribute("target") || "").trim().toLowerCase() === "_blank";
+    const base = (typeof location !== "undefined" && location.href) || "http://127.0.0.1/";
+    const u = new URL(raw, base);
+    const scheme = u.protocol.toLowerCase();
+    if (scheme !== "http:" && scheme !== "https:" && scheme !== "mailto:") return;
+    const external = scheme === "mailto:" ||
+      (typeof location !== "undefined" && u.origin !== location.origin);
+    if (!targetBlank && !external) return;
+    if (event.preventDefault) event.preventDefault();
+    if (event.stopPropagation) event.stopPropagation();
+    try { window.open(u.href, "_blank"); } catch (_) {}
+  } catch (_) {}
+}
+
+function wirePreviewLinks() {
+  try {
+    const doc = prevFrame && prevFrame.contentDocument;
+    if (!doc || doc.__pubcraftPreviewLinksWired) return;
+    doc.__pubcraftPreviewLinksWired = true;
+    doc.addEventListener("click", handlePreviewLinkClick, true);
+  } catch (_) {}
+}
+
+if (prevFrame && prevFrame.addEventListener) {
+  prevFrame.addEventListener("load", wirePreviewLinks);
+}
+
 let debPrev = null;
 function renderPreview() {
   clearTimeout(debPrev);
