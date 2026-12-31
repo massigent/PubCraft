@@ -7130,30 +7130,40 @@ function resetChapterDraftState() {
 async function deleteChapter(c) {
   if (isProjectSwitching || isBuilding) return;
   if (!confirm(t("confirm_delete_chapter", { title: c.title }))) return;
-  const wasCurrent = currentFile === c.file;
-  if (wasCurrent) {
+  const deletedFile = c.file;
+  if (currentFile === deletedFile) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
   try {
     const res = await api("/api/deletechapter", {
-      method: "POST", body: JSON.stringify({ file: c.file }),
+      method: "POST", body: JSON.stringify({ file: deletedFile }),
     });
-    if (wasCurrent) {
+    // The user may have opened and edited another chapter while the delete
+    // request was in flight: only reset draft state if the deleted chapter is
+    // still the one open in the editor.
+    const stillOnDeleted = currentFile === deletedFile;
+    if (stillOnDeleted) {
       resetChapterDraftState();
       currentFile = "";
       currentTitle = "";
     }
     state.book = res.book;
-    if (wasCurrent) {
+    if (stillOnDeleted) {
       renderBook();
       updateDocVisibility();
-      if (state.book.chapters.length) await openChapter(state.book.chapters[0].file);
+      if (state.book.chapters.length) {
+        await openChapter(state.book.chapters[0].file);
+        // Re-check after the await: a later user navigation must be preserved.
+        if (currentFile !== deletedFile && currentFile !== "") {
+          // keep the newer chapter and its draft untouched
+        }
+      }
     } else {
       renderBook();
     }
   } catch (e) {
-    if (wasCurrent && dirty) queueSave();
+    if (currentFile === deletedFile && dirty) queueSave();
     showModal("Errore", String(e), [["Chiudi", hideModal]]);
   }
 }

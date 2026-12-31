@@ -128,6 +128,41 @@ function makeNoteContext(overrides = {}) {
     assert.equal(calls.modals.length, 0, 'delete must not fail with save modal');
   }
 
+  // 1b. Deleting chapter A while the user opens and edits chapter B must not
+  // reset B's draft when the delete response arrives late.
+  {
+    let resolveDelete;
+    const pendingDelete = new Promise((resolve) => { resolveDelete = resolve; });
+    const { ctx, calls } = makeChapterContext({
+      api: async (endpoint) => {
+        if (endpoint === '/api/deletechapter') return pendingDelete;
+        throw new Error('unexpected api ' + endpoint);
+      },
+      openChapter: async (file) => { calls.opened.push(file); return true; },
+    });
+    // Make the real openChapter-like state change to B while delete is pending.
+    const deletePromise = vm.runInContext('deleteChapter({file:"01.md", title:"One"})', ctx);
+    ctx.currentFile = '02.md';
+    ctx.currentTitle = 'Two';
+    ctx.ta.value = 'DRAFT OF B';
+    ctx.dirty = true;
+    ctx.saveRevision = 9;
+    ctx.lastSavedRevision = 8;
+    ctx.chapterSaveGeneration = 6;
+    ctx.saveTimer = 77;
+    resolveDelete({ book: { chapters: [{ file: '02.md', title: 'Two' }] } });
+    await deletePromise;
+    assert.equal(ctx.currentFile, '02.md', 'late delete response must not clear chapter B');
+    assert.equal(ctx.currentTitle, 'Two');
+    assert.equal(ctx.ta.value, 'DRAFT OF B', 'chapter B editor text must survive');
+    assert.equal(ctx.dirty, true, 'chapter B dirty flag must survive');
+    assert.equal(ctx.saveRevision, 9, 'chapter B save revision must survive');
+    assert.equal(ctx.lastSavedRevision, 8);
+    assert.equal(ctx.chapterSaveGeneration, 6, 'chapter B save generation must survive');
+    assert.equal(calls.opened.length, 0, 'late delete must not force-open another chapter over B');
+    assert.equal(ctx.state.book.chapters[0].file, '02.md');
+  }
+
   // 2. Cancelling deletion keeps the draft untouched.
   {
     const { ctx, calls } = makeChapterContext({ confirm: () => false });
