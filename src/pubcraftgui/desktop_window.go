@@ -11,6 +11,11 @@ import (
 	"sync"
 )
 
+// The experimental embedded window is disabled until navigation is confined
+// before the bridge is installed and close handling cannot discard drafts.
+// Do not expose an opt-in: untrusted documents can currently reach the bridge.
+const desktopNativeSafetyBlocked = true
+
 var nativeDesktopCloseRequest struct {
 	sync.RWMutex
 	request func()

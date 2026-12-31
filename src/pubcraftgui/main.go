@@ -138,6 +138,20 @@ func setLastPrintHTML(vDir, p string) {
 	}
 }
 
+// Vault files are untrusted content, even when reached through an internal
+// link. In particular HTML and SVG must not execute with the editor's origin.
+func serveVaultImage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	vDir := getVaultDir()
+	if vDir == "" {
+		http.NotFound(w, r)
+		return
+	}
+	name := filepath.Base(r.URL.Path)
+	http.ServeFile(w, r, filepath.Join(vDir, "images", name))
+}
+
 func setVault(p string) {
 	// A new project must not inherit derived data from an earlier opening.
 	chapterStatsMemo.reset()
@@ -6894,7 +6908,14 @@ func main() {
 	// Per un server: PUBCRAFTGUI_LISTEN=0.0.0.0:8080 (vedi README, sezione server).
 	listenAddr := os.Getenv("PUBCRAFTGUI_LISTEN")
 	launcherChild := os.Getenv("PUBCRAFTGUI_LAUNCHER_CHILD") == "1"
-	desktopLaunch := nativeDesktopEnabled() && !launcherChild && os.Getenv("PUBCRAFTGUI_LISTEN") == "" && os.Getenv("PUBCRAFTGUI_NO_BROWSER") != "1"
+	interactiveDesktop := !launcherChild && os.Getenv("PUBCRAFTGUI_LISTEN") == "" && os.Getenv("PUBCRAFTGUI_NO_BROWSER") != "1"
+	if interactiveDesktop {
+		if warning := nativeDesktopSafetyWarning(); warning != "" {
+			fmt.Fprintln(os.Stderr, "Avviso:", warning)
+			showDesktopNotice(warning)
+		}
+	}
+	desktopLaunch := nativeDesktopEnabled() && interactiveDesktop
 	if desktopLaunch {
 		release, acquired, lockErr := acquireDesktopInstance()
 		if lockErr != nil {
@@ -6991,15 +7012,7 @@ func main() {
 
 	// Immagini del vault (per l'anteprima dei capitoli): sempre dinamiche,
 	// perché vaultDir cambia quando si apre un altro libro.
-	mux.HandleFunc("/images/", func(w http.ResponseWriter, r *http.Request) {
-		vDir := getVaultDir()
-		if vDir == "" {
-			http.NotFound(w, r)
-			return
-		}
-		name := filepath.Base(r.URL.Path)
-		http.ServeFile(w, r, filepath.Join(vDir, "images", name))
-	})
+	mux.HandleFunc("/images/", serveVaultImage)
 	mux.HandleFunc("/api/chapter", apiChapter)
 	mux.HandleFunc("/api/save", apiSave)
 	mux.HandleFunc("/api/newchapter", apiNewChapter)

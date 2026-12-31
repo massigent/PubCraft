@@ -45,7 +45,9 @@ func TestExternalDesktopURL(t *testing.T) {
 	}
 }
 
-func TestDesktopDownloadTargetDoesNotOverwrite(t *testing.T) {
+// This checks an already-existing name, not atomic protection against a racing
+// writer. The embedded window remains disabled until that race is resolved.
+func TestDesktopDownloadTargetExistingName(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home) // os.UserHomeDir uses this on Windows.
@@ -68,6 +70,18 @@ func TestDesktopDownloadTargetDoesNotOverwrite(t *testing.T) {
 }
 
 func TestServeApplicationWithoutWindow(t *testing.T) {
+	for _, requested := range []bool{false, true} {
+		t.Run(map[bool]string{false: "browser", true: "native requested but blocked"}[requested], func(t *testing.T) {
+			testServeApplicationWithoutWindow(t, requested)
+		})
+	}
+}
+
+func testServeApplicationWithoutWindow(t *testing.T, requested bool) {
+	t.Helper()
+	if nativeDesktopEnabled() {
+		t.Fatal("unsafe native desktop must remain disabled")
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +91,7 @@ func TestServeApplicationWithoutWindow(t *testing.T) {
 	})}
 	done := make(chan error, 1)
 	go func() {
-		done <- serveApplication(server, listener, "http://"+listener.Addr().String(), false, false, func() {})
+		done <- serveApplication(server, listener, "http://"+listener.Addr().String(), false, requested, func() {})
 	}()
 	client := &http.Client{Timeout: 2 * time.Second}
 	resp, err := client.Get("http://" + listener.Addr().String())

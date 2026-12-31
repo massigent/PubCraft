@@ -11,7 +11,14 @@ import (
 	"github.com/crgimenes/glaze"
 )
 
-func nativeDesktopEnabled() bool { return true }
+func nativeDesktopEnabled() bool { return !desktopNativeSafetyBlocked }
+
+func nativeDesktopSafetyWarning() string {
+	if desktopNativeSafetyBlocked {
+		return "La finestra nativa è temporaneamente disabilitata per sicurezza. PubCraft si apre nel browser."
+	}
+	return ""
+}
 
 func newLinuxDesktopWindow(appURL string, onCloseDecision func(bool)) (glaze.WebView, func(), func(), error) {
 	var w glaze.WebView
@@ -78,7 +85,7 @@ func newLinuxDesktopWindow(appURL string, onCloseDecision func(bool)) (glaze.Web
 }
 
 func serveApplication(server *http.Server, listener net.Listener, appURL string, launch, useNative bool, shutdown func()) error {
-	if !useNative {
+	if !useNative || desktopNativeSafetyBlocked {
 		return serveBrowser(server, listener, appURL, launch)
 	}
 	w, requestClose, cleanup, err := newLinuxDesktopWindow(appURL, nil)
