@@ -10,7 +10,7 @@ import (
 // showDesktopNotice is best effort: a GUI launched from a desktop menu has no
 // terminal for the stderr warning, so use a common desktop dialog when present.
 // The process never waits for the dialog to be dismissed.
-func showDesktopNotice(message string) {
+func showDesktopNoticeSystem(message string) {
 	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		return
 	}

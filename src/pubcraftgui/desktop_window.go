@@ -330,6 +330,11 @@ func desktopDownloadTarget(suggestedName string) string {
 	return ""
 }
 
+// showDesktopNotice mostra un avviso all'utente. È un riferimento sostituibile
+// nei test per verificare che l'avviso venga richiesto senza aprire dialoghi
+// reali della piattaforma.
+var showDesktopNotice = showDesktopNoticeSystem
+
 func desktopWindowFallback(err error) {
 	message := fmt.Sprintf("Finestra nativa non disponibile; PubCraft verrà aperto nel browser.\n\nDettagli: %v", err)
 	fmt.Fprintln(os.Stderr, "Avviso:", message)

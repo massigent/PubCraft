@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,6 +32,60 @@ func fakeBrowserOpener(t *testing.T) string {
 	t.Setenv("DISPLAY", "")
 	t.Setenv("WAYLAND_DISPLAY", "")
 	return marker
+}
+
+type desktopNoticeRecorder struct {
+	mu       sync.Mutex
+	messages []string
+}
+
+func (r *desktopNoticeRecorder) record(message string) {
+	r.mu.Lock()
+	r.messages = append(r.messages, message)
+	r.mu.Unlock()
+}
+
+func (r *desktopNoticeRecorder) all() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.messages...)
+}
+
+func fakeDesktopNotice(t *testing.T) *desktopNoticeRecorder {
+	t.Helper()
+	recorder := &desktopNoticeRecorder{}
+	previous := showDesktopNotice
+	showDesktopNotice = recorder.record
+	t.Cleanup(func() { showDesktopNotice = previous })
+	return recorder
+}
+
+func requireNoticeContaining(t *testing.T, recorder *desktopNoticeRecorder, parts ...string) {
+	t.Helper()
+	notices := recorder.all()
+	if len(notices) == 0 {
+		t.Fatal("desktop notice was not requested")
+	}
+	for _, notice := range notices {
+		matched := true
+		for _, part := range parts {
+			if !strings.Contains(notice, part) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return
+		}
+	}
+	t.Fatalf("desktop notices %q missing one containing %q", notices, parts)
+}
+
+func requireNoDesktopNotice(t *testing.T, recorder *desktopNoticeRecorder) {
+	t.Helper()
+	if notices := recorder.all(); len(notices) != 0 {
+		t.Fatalf("unexpected desktop notice: %q", notices)
+	}
 }
 
 func captureStderr(t *testing.T, fn func()) string {
@@ -102,6 +157,7 @@ func waitMarker(t *testing.T, marker string) string {
 func TestOpenExistingDesktopInstanceNativePresentsWithoutBrowser(t *testing.T) {
 	t.Setenv("PUBCRAFT_CONFIG_DIR", t.TempDir())
 	marker := fakeBrowserOpener(t)
+	notices := fakeDesktopNotice(t)
 	var presents atomic.Int32
 	presentTestInstance(t, instanceModeNative, "/book/a", &presents)
 	if !openExistingDesktopInstanceFor("/book/a", time.Second) {
@@ -114,11 +170,13 @@ func TestOpenExistingDesktopInstanceNativePresentsWithoutBrowser(t *testing.T) {
 	if data, err := os.ReadFile(marker); err == nil && strings.TrimSpace(string(data)) != "" {
 		t.Fatalf("second launch opened a browser editor while native window was live: %q", data)
 	}
+	requireNoDesktopNotice(t, notices)
 }
 
 func TestOpenExistingDesktopInstanceNativeReportsDifferentBook(t *testing.T) {
 	t.Setenv("PUBCRAFT_CONFIG_DIR", t.TempDir())
 	marker := fakeBrowserOpener(t)
+	notices := fakeDesktopNotice(t)
 	var presents atomic.Int32
 	presentTestInstance(t, instanceModeNative, "/book/a", &presents)
 	var ok bool
@@ -136,11 +194,13 @@ func TestOpenExistingDesktopInstanceNativeReportsDifferentBook(t *testing.T) {
 	if data, err := os.ReadFile(marker); err == nil && strings.TrimSpace(string(data)) != "" {
 		t.Fatalf("different-book second launch opened browser: %q", data)
 	}
+	requireNoticeContaining(t, notices, "/book/b", "/book/a", "diverso")
 }
 
 func TestOpenExistingDesktopInstanceNativeWaitsUntilWindowReady(t *testing.T) {
 	t.Setenv("PUBCRAFT_CONFIG_DIR", t.TempDir())
 	marker := fakeBrowserOpener(t)
+	notices := fakeDesktopNotice(t)
 	var presents atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -180,11 +240,13 @@ func TestOpenExistingDesktopInstanceNativeWaitsUntilWindowReady(t *testing.T) {
 	if data, err := os.ReadFile(marker); err == nil && strings.TrimSpace(string(data)) != "" {
 		t.Fatalf("second launch opened a browser editor while native window was starting: %q", data)
 	}
+	requireNoDesktopNotice(t, notices)
 }
 
 func TestOpenExistingDesktopInstanceNativeStaysSilentWhenNeverReady(t *testing.T) {
 	t.Setenv("PUBCRAFT_CONFIG_DIR", t.TempDir())
 	marker := fakeBrowserOpener(t)
+	notices := fakeDesktopNotice(t)
 	var presents atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -217,11 +279,13 @@ func TestOpenExistingDesktopInstanceNativeStaysSilentWhenNeverReady(t *testing.T
 	if data, err := os.ReadFile(marker); err == nil && strings.TrimSpace(string(data)) != "" {
 		t.Fatalf("second launch opened a browser editor while native window was starting: %q", data)
 	}
+	requireNoDesktopNotice(t, notices)
 }
 
 func TestOpenExistingDesktopInstanceFallbackOpensBrowserAndReportsDifferentBook(t *testing.T) {
 	t.Setenv("PUBCRAFT_CONFIG_DIR", t.TempDir())
 	marker := fakeBrowserOpener(t)
+	notices := fakeDesktopNotice(t)
 	var presents atomic.Int32
 	url := presentTestInstance(t, instanceModeBrowser, "/book/a", &presents)
 	var ok bool
@@ -242,6 +306,33 @@ func TestOpenExistingDesktopInstanceFallbackOpensBrowserAndReportsDifferentBook(
 			t.Fatalf("fallback different-book warning %q missing %q", stderr, want)
 		}
 	}
+	requireNoticeContaining(t, notices, "/book/b", "/book/a", "diverso")
+}
+
+func TestOpenExistingDesktopInstanceFallbackNotifiesWhenBrowserOpenFails(t *testing.T) {
+	t.Setenv("PUBCRAFT_CONFIG_DIR", t.TempDir())
+	previous := openPath
+	openPath = func(string) error { return fmt.Errorf("synthetic opener failure") }
+	t.Cleanup(func() { openPath = previous })
+	t.Setenv("DISPLAY", "")
+	t.Setenv("WAYLAND_DISPLAY", "")
+	notices := fakeDesktopNotice(t)
+	var presents atomic.Int32
+	url := presentTestInstance(t, instanceModeBrowser, "/book/a", &presents)
+	var ok bool
+	stderr := captureStderr(t, func() {
+		ok = openExistingDesktopInstanceFor("/book/a", time.Second)
+	})
+	if !ok {
+		t.Fatal("second launch did not handle browser fallback instance")
+	}
+	if !strings.Contains(stderr, "synthetic opener failure") {
+		t.Fatalf("stderr missing opener failure: %q", stderr)
+	}
+	if all := notices.all(); len(all) != 1 {
+		t.Fatalf("same-book browser failure desktop notices = %q, want exactly one", all)
+	}
+	requireNoticeContaining(t, notices, url, "synthetic opener failure")
 }
 
 func TestUpdateInstanceDescriptorModePreservesVault(t *testing.T) {
