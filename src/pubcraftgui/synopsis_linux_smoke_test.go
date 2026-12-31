@@ -23,7 +23,7 @@ func TestNativeSynopsisFailureRetainsDraft(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	js, err := webFS.ReadFile("web/static/app.js")
+	js, err := appJSSource()
 	if err != nil {
 		t.Fatal(err)
 	}

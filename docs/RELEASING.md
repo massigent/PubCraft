@@ -101,7 +101,7 @@ Other required checks:
 make check
 go -C src/pubcraftgui vet ./...
 python3 -m unittest discover -s tests -p test_release_guards.py
-node --check src/pubcraftgui/web/static/app.js
+cat src/pubcraftgui/web/static/app/*.js | node --check
 node --check src/pubcraftgui/web/static/watch.js
 # Dedicated profile and browser test renderer; see tests/README.md:
 BROWSER_CDP_URL=http://127.0.0.1:9222 CHROMIUM_BIN="$PWD/tests/brave_render.sh" make check-browser

@@ -288,7 +288,7 @@ class VersionGuards(unittest.TestCase):
             'src/pubcraftgui/version.go': 'const appVersion = "1.0.0-alpha.3"',
             'src/installer.nsi': '!define PUBCRAFT_VERSION "1.0.0-alpha.3"',
             'src/pubcraftgui/web/index.html': 'data-i18n="welcome_version">Version 1.0.0-alpha.3</div>',
-            'src/pubcraftgui/web/static/app.js': '"welcome_version": "Version 1.0.0-alpha.3"',
+            'src/pubcraftgui/web/static/app/02-i18n.js': '"welcome_version": "Version 1.0.0-alpha.3"',
         }
         for name, data in files.items():
             path = root / name

@@ -46,7 +46,7 @@ def validate(root=ROOT):
     html = (root / "src/pubcraftgui/web/index.html").read_text(encoding="utf-8")
     if 'data-i18n="welcome_version">Version ' + version + '</div>' not in html:
         errors.append("welcome HTML version differs from VERSION")
-    js = (root / "src/pubcraftgui/web/static/app.js").read_text(encoding="utf-8")
+    js = (root / "src/pubcraftgui/web/static/app/02-i18n.js").read_text(encoding="utf-8")
     welcome = re.findall(r'"welcome_version":\s*"([^"]+)"', js)
     if not welcome or any(not value.endswith(" " + version) for value in welcome):
         errors.append("one or more localized welcome versions differ from VERSION")

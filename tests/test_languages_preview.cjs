@@ -76,12 +76,21 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       return { report, missingMarkupKeys };
     });
     assert.deepEqual(localeAudit.missingMarkupKeys, [], 'HTML has untranslated keys');
-    const staticTranslationKeys = await page.evaluate(async () => {
-      const source = await (await fetch('/static/app.js')).text();
+    const staticTranslationAudit = await page.evaluate(async () => {
+      const res = await fetch('/static/app.js');
+      if (!res.ok) return { ok: false, status: res.status, keys: 0, missing: [] };
+      const source = await res.text();
       const calls = [...source.matchAll(/\bt\("([A-Za-z0-9_]+)"\)/g)].map(match => match[1]);
-      return [...new Set(calls.filter(key => !(key in I18N.en)))];
+      return {
+        ok: true,
+        status: res.status,
+        keys: new Set(calls).size,
+        missing: [...new Set(calls.filter(key => !(key in I18N.en)))],
+      };
     });
-    assert.deepEqual(staticTranslationKeys, [], 'application references missing translation keys');
+    assert.equal(staticTranslationAudit.ok, true, `/static/app.js returned ${staticTranslationAudit.status}`);
+    assert(staticTranslationAudit.keys > 0, 'no translation keys found in /static/app.js');
+    assert.deepEqual(staticTranslationAudit.missing, [], 'application references missing translation keys');
     for (const locale of localeAudit.report) {
       assert.deepEqual(locale.missingEnglishKeys, [], `${locale.lang} is missing translation keys`);
       assert.notEqual(locale.wordsShort, 'words_short', `${locale.lang}: words_short fallback leaked`);

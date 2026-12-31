@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -70,11 +69,7 @@ func startRealEditorHarness(t *testing.T) *realEditorHarness {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(data)
 	})
-	static, _ := fs.Sub(webFS, "web/static")
-	fileServer := http.FileServer(http.FS(static))
-	mux.HandleFunc("/static/", func(w http.ResponseWriter, r *http.Request) {
-		http.StripPrefix("/static/", fileServer).ServeHTTP(w, r)
-	})
+	registerStaticRoutes(mux)
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		book := &Book{
 			Title:      "Synthetic Book",

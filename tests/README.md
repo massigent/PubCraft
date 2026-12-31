@@ -26,7 +26,8 @@ harness itself):
    closes tracked children, and a normally exited child is removed from the registry
    with zero `process.kill` calls (verified with a temporary spy restored in `finally`).
 3. `test_preview_geometry.cjs`: Preview publication-guides geometry — **static, no
-   browser/CDP**: the relevant functions of `app.js` are evaluated in a `vm` sandbox
+   browser/CDP**: the relevant functions of the app source (`web/static/app/*.js`,
+   served as `/static/app.js`) are evaluated in a `vm` sandbox
    and checked against expected SVG geometry.
 4. `test_audit4_fixes.cjs`: Concurrency, rapid chapter switching, and cross-vault build isolation regressions.
 5. `test_languages_preview.cjs`: UI localization (10 languages), RTL layout, Watch sync, and print settings.

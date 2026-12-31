@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const src = fs.readFileSync(path.join(__dirname, '../src/pubcraftgui/web/static/app.js'), 'utf8');
+const src = require('./app_source.cjs');
 
 function slice(startMarker, endMarker) {
   const start = src.indexOf(startMarker);

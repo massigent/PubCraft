@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const src = fs.readFileSync(path.join(__dirname, '../src/pubcraftgui/web/static/app.js'), 'utf8');
+const src = require('./app_source.cjs');
 const start = src.indexOf('function handlePreviewLinkClick(');
 const end = src.indexOf('let debPrev = null;', start);
 assert(start >= 0 && end > start, 'preview link handler not found');
@@ -56,8 +56,10 @@ assert.deepEqual(opened.map((x) => x[0]), [
 assert(opened.every((args) => args[2] === 'noopener'), 'preview links must open with noopener');
 
 // Every window.open call in shipped frontend scripts must use noopener.
-for (const rel of ['src/pubcraftgui/web/static/app.js', 'src/pubcraftgui/web/static/watch.js']) {
-  const text = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+for (const [rel, text] of [
+  ['src/pubcraftgui/web/static/app/*.js', src],
+  ['src/pubcraftgui/web/static/watch.js', fs.readFileSync(path.join(__dirname, '../src/pubcraftgui/web/static/watch.js'), 'utf8')],
+]) {
   const calls = text.match(/window\.open\([^\n]*\)/g) || [];
   assert(calls.length > 0, `no window.open calls found in ${rel}`);
   for (const call of calls) {

@@ -5,7 +5,7 @@ builds that use the `webview` tag (`make all` on Linux does). Windows opens the
 editor in the browser: the native **Windows** window remains disabled and uses
 the browser with a warning. The macOS native window, launcher, package and
 CLI/MCP paths are unchanged from beta.3, but the shared web editor
-(`src/pubcraftgui/web/static/app.js`) changes apply on every platform:
+(`src/pubcraftgui/web/static/app/*.js`, served as `/static/app.js`) changes apply on every platform:
 chapter deletion clears stale drafts and confirms removing a missing chapter
 with open text, synopsis drafts survive failures/conflicts, and preview links
 use delegated clicks with `noopener`. Explicit server mode
@@ -49,7 +49,8 @@ deliberately not relaxed to work around this limitation.
 ## Startup and failure policy
 
 The native window starts hidden and the editor is **not** unlocked at WebKit's
-load commit. `app.js` sends an explicit ready signal (POST
+load commit. The editor source (`src/pubcraftgui/web/static/app/*.js`, served as
+`/static/app.js`) sends an explicit ready signal (POST
 `/api/desktop-ready`) after initial state and chapter loading; `watch.js` sends
 the same signal after its initial book data load for `--watch`; only then does
 the window show and become interactive. The descriptor mode is updated to

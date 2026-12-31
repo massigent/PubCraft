@@ -266,15 +266,8 @@ func main() {
 	// Endpoint PDF per Live Watch e anteprima reale
 	mux.HandleFunc("/api/watch/pdf", apiWatchPDF)
 
-	// Statici incorporati: /static/* → web/static/*.
-	static, _ := fs.Sub(webFS, "web/static")
-	fileServer := http.FileServer(http.FS(static))
-	mux.HandleFunc("/static/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-		w.Header().Set("Pragma", "no-cache")
-		w.Header().Set("Expires", "0")
-		http.StripPrefix("/static/", fileServer).ServeHTTP(w, r)
-	})
+	// Statici incorporati: /static/* → web/static/*, /static/app.js ricomposto.
+	registerStaticRoutes(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)

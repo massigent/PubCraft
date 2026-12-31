@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const src = fs.readFileSync(path.join(__dirname, '../src/pubcraftgui/web/static/app.js'), 'utf8');
+const src = require('./app_source.cjs');
 const start = src.indexOf('let targetSynopsisChapterFile = null;');
 const end = src.indexOf('\nfunction updateWordCount(', start);
 assert(start >= 0 && end > start, 'synopsis implementation not found');
