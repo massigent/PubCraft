@@ -136,23 +136,35 @@ var (
 
 	jscValueToString func(value uintptr) uintptr
 
-	webkitNavigationActionGetRequest func(action uintptr) uintptr
-	webkitWebViewGetFindController   func(webview uintptr) uintptr
-	webkitWebViewGetSession          func(webview uintptr) uintptr // context (4.x) or network session (6.0)
-	webkitSessionGetDataManager      func(session uintptr) uintptr
-	webkitSessionGetCookieManager    func(session uintptr) uintptr
-	webkitDataManagerGetBaseDataDir  func(manager uintptr) uintptr
-	webkitDataManagerGetLocalStorage func(manager uintptr) uintptr // 4.x only; nil when absent
-	webkitCookieManagerSetPersistent func(cm uintptr, filename string, storage int)
-	webkitDownloadGetWebView         func(download uintptr) uintptr
-	webkitDownloadCancel             func(download uintptr)
-	webkitDownloadSetDestination     func(download uintptr, dest string)
-	webkitDownloadSetAllowOverwrite  func(download uintptr, allowed bool)
-	webkitFindControllerSearch       func(fc uintptr, text string, options, maxMatches uint32)
-	webkitFindControllerSearchNext   func(fc uintptr)
-	webkitFindControllerSearchPrev   func(fc uintptr)
-	webkitFindControllerSearchFinish func(fc uintptr)
-	webkitURIRequestGetURI           func(request uintptr) uintptr
+	webkitNavigationActionGetRequest                    func(action uintptr) uintptr
+	webkitNavigationActionIsUserGesture                 func(action uintptr) bool
+	webkitNavigationActionGetNavigationType             func(action uintptr) int32
+	webkitNavigationActionGetMouseButton                func(action uintptr) uint32
+	webkitNavigationActionGetModifiers                  func(action uintptr) uint32
+	webkitPolicyDecisionUse                             func(decision uintptr)
+	webkitPolicyDecisionIgnore                          func(decision uintptr)
+	webkitNavigationPolicyDecisionGetAction             func(decision uintptr) uintptr
+	webkitResponsePolicyDecisionGetRequest              func(decision uintptr) uintptr
+	webkitResponsePolicyDecisionGetResponse             func(decision uintptr) uintptr
+	webkitResponsePolicyDecisionIsMainFrameMainResource func(decision uintptr) bool
+	webkitURIResponseGetURI                             func(response uintptr) uintptr
+	webkitURIResponseGetStatusCode                      func(response uintptr) uint32
+	webkitWebViewGetFindController                      func(webview uintptr) uintptr
+	webkitWebViewGetSession                             func(webview uintptr) uintptr // context (4.x) or network session (6.0)
+	webkitSessionGetDataManager                         func(session uintptr) uintptr
+	webkitSessionGetCookieManager                       func(session uintptr) uintptr
+	webkitDataManagerGetBaseDataDir                     func(manager uintptr) uintptr
+	webkitDataManagerGetLocalStorage                    func(manager uintptr) uintptr // 4.x only; nil when absent
+	webkitCookieManagerSetPersistent                    func(cm uintptr, filename string, storage int)
+	webkitDownloadGetWebView                            func(download uintptr) uintptr
+	webkitDownloadCancel                                func(download uintptr)
+	webkitDownloadSetDestination                        func(download uintptr, dest string)
+	webkitDownloadSetAllowOverwrite                     func(download uintptr, allowed bool)
+	webkitFindControllerSearch                          func(fc uintptr, text string, options, maxMatches uint32)
+	webkitFindControllerSearchNext                      func(fc uintptr)
+	webkitFindControllerSearchPrev                      func(fc uintptr)
+	webkitFindControllerSearchFinish                    func(fc uintptr)
+	webkitURIRequestGetURI                              func(request uintptr) uintptr
 
 	webkitNetworkErrorQuark func() uint32
 	webkitPolicyErrorQuark  func() uint32
@@ -181,6 +193,7 @@ var (
 	downloadFailFn   uintptr
 	downloadDoneFn   uintptr
 	notFoundTextFn   uintptr
+	decidePolicyFn   uintptr
 
 	// Library handles kept after ensureInit so other files (e.g. the file
 	// dialogs in dialog_linux.go and theme sync in theme_linux.go) can lazily
@@ -380,6 +393,18 @@ func ensureInitPreferring(preferGTK3 bool) error {
 		purego.RegisterLibFunc(&jscValueToString, jsc, "jsc_value_to_string")
 		purego.RegisterLibFunc(&webkitNetworkErrorQuark, webkit, "webkit_network_error_quark")
 		purego.RegisterLibFunc(&webkitNavigationActionGetRequest, webkit, "webkit_navigation_action_get_request")
+		purego.RegisterLibFunc(&webkitNavigationActionIsUserGesture, webkit, "webkit_navigation_action_is_user_gesture")
+		purego.RegisterLibFunc(&webkitNavigationActionGetNavigationType, webkit, "webkit_navigation_action_get_navigation_type")
+		purego.RegisterLibFunc(&webkitNavigationActionGetMouseButton, webkit, "webkit_navigation_action_get_mouse_button")
+		purego.RegisterLibFunc(&webkitNavigationActionGetModifiers, webkit, "webkit_navigation_action_get_modifiers")
+		purego.RegisterLibFunc(&webkitPolicyDecisionUse, webkit, "webkit_policy_decision_use")
+		purego.RegisterLibFunc(&webkitPolicyDecisionIgnore, webkit, "webkit_policy_decision_ignore")
+		purego.RegisterLibFunc(&webkitNavigationPolicyDecisionGetAction, webkit, "webkit_navigation_policy_decision_get_navigation_action")
+		purego.RegisterLibFunc(&webkitResponsePolicyDecisionGetRequest, webkit, "webkit_response_policy_decision_get_request")
+		purego.RegisterLibFunc(&webkitResponsePolicyDecisionGetResponse, webkit, "webkit_response_policy_decision_get_response")
+		purego.RegisterLibFunc(&webkitResponsePolicyDecisionIsMainFrameMainResource, webkit, "webkit_response_policy_decision_is_main_frame_main_resource")
+		purego.RegisterLibFunc(&webkitURIResponseGetURI, webkit, "webkit_uri_response_get_uri")
+		purego.RegisterLibFunc(&webkitURIResponseGetStatusCode, webkit, "webkit_uri_response_get_status_code")
 		purego.RegisterLibFunc(&webkitWebViewGetFindController, webkit, "webkit_web_view_get_find_controller")
 		registerDownloadFuncs(webkit)
 		registerMediaFuncs(webkit, gobject)
@@ -414,6 +439,13 @@ func newCallbacks() {
 			w.onMessage(jsResultToString(jsResult))
 		}
 		return 0
+	})
+	decidePolicyFn = purego.NewCallback(func(webview, decision uintptr, decisionType int32, userData uintptr) int32 {
+		w := lookupEngine(userData)
+		if w == nil || w.navPolicy == nil {
+			return 0
+		}
+		return w.decidePolicy(decision, decisionType)
 	})
 	loadChangedFn = purego.NewCallback(func(webview, event, userData uintptr) uintptr {
 		w := lookupEngine(userData)
@@ -660,17 +692,21 @@ type webview struct {
 	overlay, spinner uintptr
 	onNavigation     func(NavigationEvent)
 	// onNavigationStart: see Options.OnNavigationStart.
-	onNavigationStart func(string)
-	onURLChange       func(string)
-	committed         bool   // see loadStarted
-	pageURL           string // see loadStarted
-	onContentShown    func()
-	onMediaCapture    func(origin string, camera, microphone bool) bool
-	onScriptDialog    func(ScriptDialog) (bool, string)
-	navGestures       bool
-	wantSandbox       bool // see Options.SandboxWebContent
-	onNewWindow       func(string)
-	onClose           func()
+	onNavigationStart     func(string)
+	onURLChange           func(string)
+	committed             bool   // see loadStarted
+	pageURL               string // see loadStarted
+	onContentShown        func()
+	onMediaCapture        func(origin string, camera, microphone bool) bool
+	onScriptDialog        func(ScriptDialog) (bool, string)
+	navGestures           bool
+	wantSandbox           bool // see Options.SandboxWebContent
+	onNewWindow           func(string)
+	navPolicy             *navigationPolicy
+	policyMu              sync.Mutex
+	policyInitialAction   bool
+	policyInitialResponse bool
+	onClose               func()
 	// loadFailed marks the load-failed that WebKitGTK follows with FINISHED,
 	// so that navigation is reported once, as a failure.
 	loadFailed bool
@@ -909,6 +945,13 @@ func NewWithOptions(opts Options) (WebView, error) {
 	if err != nil {
 		return nil, err
 	}
+	var navPolicy *navigationPolicy
+	if opts.NavigationPolicy != nil {
+		navPolicy, err = newNavigationPolicy(opts.NavigationPolicy)
+		if err != nil {
+			return nil, err
+		}
+	}
 	err = ensureInitPreferring(opts.Hidden && opts.DisableThrottling)
 	if err != nil {
 		return nil, err
@@ -935,6 +978,7 @@ func NewWithOptions(opts Options) (WebView, error) {
 		navGestures:       opts.NavigationGestures,
 		wantSandbox:       opts.SandboxWebContent,
 		onNewWindow:       opts.OnNewWindow,
+		navPolicy:         navPolicy,
 		onClose:           opts.OnClose,
 		onDownload:        opts.OnDownload,
 		onDownloadEnd:     opts.OnDownloadDone,
@@ -1000,6 +1044,9 @@ func (w *webview) windowInit(window uintptr) error {
 	}
 	gObjectRefSink(w.webview)
 	w.manager = webkitWebViewGetUserContentManager(w.webview)
+	if w.navPolicy != nil {
+		gSignalConnectData(w.webview, "decide-policy", decidePolicyFn, w.id, 0, 0)
+	}
 	if w.contentHidden || w.onNavigation != nil || w.onNavigationStart != nil || w.onURLChange != nil {
 		gSignalConnectData(w.webview, "load-changed", loadChangedFn, w.id, 0, 0)
 	}
@@ -1050,6 +1097,103 @@ func (w *webview) windowSettings(debug bool) {
 	if debug {
 		webkitSettingsSetEnableWriteConsoleToStdout(settings, true)
 		webkitSettingsSetEnableDeveloperExtras(settings, true)
+	}
+}
+
+// decidePolicy enforces the exact-origin confinement in WebKitGTK before the
+// engine commits a navigation. Main-frame actions are allowed only once, for
+// the initial editor URL; preview subframes use their own path allowlist.
+// Responses are rechecked so a redirect or a subframe-only URL cannot commit
+// as the main document.
+func (w *webview) decidePolicy(decision uintptr, decisionType int32) int32 {
+	p := w.navPolicy
+	switch decisionType {
+	case 0, 1: // NAVIGATION_ACTION, NEW_WINDOW_ACTION
+		action := webkitNavigationPolicyDecisionGetAction(decision)
+		raw := ""
+		gesture := false
+		navType := int32(-1)
+		if action != 0 {
+			if req := webkitNavigationActionGetRequest(action); req != 0 {
+				raw = cstr(webkitURIRequestGetURI(req))
+			}
+			gesture = webkitNavigationActionIsUserGesture(action)
+			navType = webkitNavigationActionGetNavigationType(action)
+		}
+		if decisionType == 1 {
+			// The engine never gets to open a popup: the new-window decision is
+			// always ignored, and only a user gesture may hand an allowed URL
+			// to the browser callback.
+			webkitPolicyDecisionIgnore(decision)
+			if gesture {
+				callExternalRequest(p.onExternal, raw)
+			}
+			return 1
+		}
+		if p.isInitial(raw) {
+			w.policyMu.Lock()
+			allowed := !w.policyInitialAction
+			if allowed {
+				w.policyInitialAction = true
+			}
+			w.policyMu.Unlock()
+			if allowed {
+				webkitPolicyDecisionUse(decision)
+				return 1
+			}
+		}
+		if p.isAllowedFrameURL(raw) || p.isFrameAboutURL(raw) {
+			webkitPolicyDecisionUse(decision)
+			return 1
+		}
+		webkitPolicyDecisionIgnore(decision)
+		// A plain link click may open the browser; script-initiated location
+		// changes (navigation type OTHER) are refused even if the action
+		// carries a user-gesture flag from the embedding process.
+		if gesture && navType == webkitNavigationTypeLinkClicked {
+			callExternalRequest(p.onExternal, raw)
+		}
+		return 1
+	case 2: // RESPONSE
+		status := uint32(0)
+		reqURI, finalURI := "", ""
+		if resp := webkitResponsePolicyDecisionGetResponse(decision); resp != 0 {
+			finalURI = cstr(webkitURIResponseGetURI(resp))
+			status = webkitURIResponseGetStatusCode(resp)
+		}
+		if req := webkitResponsePolicyDecisionGetRequest(decision); req != 0 {
+			reqURI = cstr(webkitURIRequestGetURI(req))
+		}
+		isMain := webkitResponsePolicyDecisionIsMainFrameMainResource(decision)
+		if status < 200 || status >= 300 {
+			webkitPolicyDecisionIgnore(decision)
+			return 1
+		}
+		if isMain {
+			if p.isInitial(finalURI) && p.isInitial(reqURI) {
+				w.policyMu.Lock()
+				allowed := !w.policyInitialResponse
+				if allowed {
+					w.policyInitialResponse = true
+				}
+				w.policyMu.Unlock()
+				if allowed {
+					webkitPolicyDecisionUse(decision)
+					return 1
+				}
+			}
+			webkitPolicyDecisionIgnore(decision)
+			return 1
+		}
+		if p.isAllowedFrameURL(finalURI) && p.isAllowedFrameURL(reqURI) {
+			webkitPolicyDecisionUse(decision)
+			return 1
+		}
+		webkitPolicyDecisionIgnore(decision)
+		return 1
+	default:
+		webkitPolicyDecisionIgnore(decision)
+		return 1
 	}
 }
 
@@ -1449,6 +1593,9 @@ const (
 	webkitScriptDialogConfirm = 1
 	webkitScriptDialogPrompt  = 2
 )
+
+// WEBKIT_NAVIGATION_TYPE_LINK_CLICKED
+const webkitNavigationTypeLinkClicked = 0
 
 const webkitLoadStarted = 0
 

@@ -19,6 +19,7 @@ type (
 	FileFilter        = core.FileFilter
 	Hint              = core.Hint
 	NavigationEvent   = core.NavigationEvent
+	NavigationPolicy  = core.NavigationPolicy
 	NavigationKind    = core.NavigationKind
 	Options           = core.Options
 	SchemeHandler     = core.SchemeHandler

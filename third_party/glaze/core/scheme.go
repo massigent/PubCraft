@@ -68,6 +68,13 @@ type Options struct {
 	// denies it by default).
 	NoBridge bool
 
+	// NavigationPolicy confines the Linux WebKitGTK web view: the engine's
+	// decide-policy signal allows only the first main-document navigation to
+	// the exact origin's editor root, rechecks the main response before commit,
+	// and keeps a separate allowlist for preview subframes. Popups are always
+	// cancelled. Linux only; ignored on macOS and Windows.
+	NavigationPolicy *NavigationPolicy
+
 	// HideUntilLoaded keeps the web view hidden until the first page can be
 	// drawn, so the window shows its native background instead of flashing an
 	// empty white page. On Linux that is when the navigation commits: WebKitGTK
