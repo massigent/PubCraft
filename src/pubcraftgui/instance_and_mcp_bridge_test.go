@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,10 +33,12 @@ func TestInstanceDescriptorLifecycle(t *testing.T) {
 		t.Fatalf("instance.json non trovato: %v", err)
 	}
 
-	// Permessi 0600
-	perm := st.Mode().Perm()
-	if perm != 0600 {
-		t.Errorf("permessi attesi 0600 (-rw-------), ottenuti %04o", perm)
+	// Windows reports writable files as 0666 regardless of the POSIX mode
+	// passed to OpenFile. This assertion does not test Windows ACLs.
+	if runtime.GOOS != "windows" {
+		if perm := st.Mode().Perm(); perm != 0600 {
+			t.Errorf("permessi attesi 0600 (-rw-------), ottenuti %04o", perm)
+		}
 	}
 
 	// Contenuto valido
