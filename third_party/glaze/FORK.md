@@ -12,6 +12,16 @@ rechecks before commit, and user-gesture-only external link handling. Upstream
 v0.0.88 does not connect WebKitGTK's `decide-policy` signal.
 
 The fork is kept to the files needed to build the Go packages used by
-PubCraft; upstream tests, demos and assets are omitted. Changes from v0.0.88
-are limited to the Linux navigation policy support; see the commit history of
-this directory.
+PubCraft; upstream tests, demos and assets are omitted. Changes from v0.0.88:
+
+- `Options.NavigationPolicy` (with `NavigationPolicy` type) confines Linux
+  WebKitGTK via `decide-policy`: exact `http://127.0.0.1:<port>` origin, the
+  editor `/` allowed only once as the first main document, a separate path
+  allowlist for preview subframes (`about:srcdoc` included, `about:blank`
+  denied), main-response recheck before commit (2xx exact editor URL only),
+  and popup cancellation.
+- Popup requests (`target=_blank` via `decide-policy` and JS `window.open`
+  via WebKitGTK's `create` signal) are always cancelled in the engine; only a
+  user gesture reaches `OnExternalRequest`, which the host app allowlists to
+  http(s), mailto and its explicit local browser routes.
+- Non-policy callers keep the upstream behaviour (including `OnNewWindow`).

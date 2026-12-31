@@ -92,8 +92,13 @@ func (p *navigationPolicy) isInitial(raw string) bool {
 // preview-frame path prefixes.
 func (p *navigationPolicy) isAllowedFrameURL(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || !p.sameOrigin(u) {
+	if err != nil || !p.sameOrigin(u) || u.Opaque != "" {
 		return false
+	}
+	for _, seg := range strings.Split(u.Path, "/") {
+		if seg == "." || seg == ".." {
+			return false
+		}
 	}
 	for _, prefix := range p.framePrefixes {
 		if strings.HasPrefix(u.Path, prefix) {

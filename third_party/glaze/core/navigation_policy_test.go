@@ -24,9 +24,9 @@ func TestNavigationPolicyValidation(t *testing.T) {
 		{"initial other origin", func(p *NavigationPolicy) { p.InitialURL = "http://127.0.0.1:4568/" }},
 		{"no frame prefix", func(p *NavigationPolicy) { p.FramePrefixes = nil }},
 		{"root frame prefix", func(p *NavigationPolicy) { p.FramePrefixes = []string{"/"} }},
-		{"relative frame prefix", func(p *NavigationPolicy) { p.FramePrefixes = []string{"api/view/" } }},
-		{"scheme frame prefix", func(p *NavigationPolicy) { p.FramePrefixes = []string{"http://x/" } }},
-		{"dotdot frame prefix", func(p *NavigationPolicy) { p.FramePrefixes = []string{"/api/../" } }},
+		{"relative frame prefix", func(p *NavigationPolicy) { p.FramePrefixes = []string{"api/view/"} }},
+		{"scheme frame prefix", func(p *NavigationPolicy) { p.FramePrefixes = []string{"http://x/"} }},
+		{"dotdot frame prefix", func(p *NavigationPolicy) { p.FramePrefixes = []string{"/api/../"} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var p *NavigationPolicy
@@ -74,6 +74,8 @@ func TestNavigationPolicyValidation(t *testing.T) {
 		"http://127.0.0.1:4567/",
 		"http://127.0.0.1:4567/watch",
 		"http://127.0.0.1:4567/api/publication-preview",
+		"http://127.0.0.1:4567/api/publication-preview/../watch",
+		"http://127.0.0.1:4567/api/publication-preview/x/./ch.xhtml",
 		"http://127.0.0.1:4568/api/publication-preview/x/epub/ch.xhtml",
 		"http://localhost:4567/api/publication-preview/x/epub/ch.xhtml",
 		"file:///tmp/ch.xhtml",

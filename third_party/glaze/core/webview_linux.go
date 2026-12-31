@@ -522,10 +522,27 @@ func newCallbacks() {
 	// returning NULL creates no web view; the request goes to OnNewWindow.
 	createFn = purego.NewCallback(func(webview, action, userData uintptr) uintptr {
 		w := lookupEngine(userData)
-		if w != nil {
-			uri := cstr(webkitURIRequestGetURI(webkitNavigationActionGetRequest(action)))
-			callURL(w.onNewWindow, uri)
+		if w == nil {
+			return 0
 		}
+		uri := ""
+		gesture := false
+		if action != 0 {
+			if req := webkitNavigationActionGetRequest(action); req != 0 {
+				uri = cstr(webkitURIRequestGetURI(req))
+			}
+			gesture = webkitNavigationActionIsUserGesture(action)
+		}
+		if w.navPolicy != nil {
+			// A JS window.open request reaches this create signal instead of a
+			// navigation policy decision. The engine never creates the popup;
+			// only a user gesture can hand the URL to the browser callback.
+			if gesture {
+				callExternalRequest(w.navPolicy.onExternal, uri)
+			}
+			return 0 // never create a WebKit popup window
+		}
+		callURL(w.onNewWindow, uri)
 		return 0
 	})
 	// found-text(WebKitFindController*, guint match_count, gpointer) and
@@ -1056,7 +1073,7 @@ func (w *webview) windowInit(window uintptr) error {
 	if w.onScriptDialog != nil {
 		gSignalConnectData(w.webview, "script-dialog", scriptDialogFn, w.id, 0, 0)
 	}
-	if w.onNewWindow != nil {
+	if w.onNewWindow != nil || w.navPolicy != nil {
 		gSignalConnectData(w.webview, "create", createFn, w.id, 0, 0)
 	}
 	watchDownloads(w.webview)
