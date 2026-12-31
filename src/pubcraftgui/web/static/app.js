@@ -186,7 +186,7 @@ let clientDirtyInFlight = null;
 let clientHeartbeatTimer = null;
 
 async function notifyClientDirty(isHeartbeat = false) {
-  const isDirty = !!(dirty || (typeof noteDirty !== "undefined" && noteDirty) || (typeof saveRevision !== "undefined" && typeof lastSavedRevision !== "undefined" && saveRevision > lastSavedRevision) || (typeof noteRevision !== "undefined" && typeof lastSavedNoteRevision !== "undefined" && noteRevision > lastSavedNoteRevision));
+  const isDirty = typeof hasPendingDrafts === "function" ? hasPendingDrafts() : !!(dirty || (typeof noteDirty !== "undefined" && noteDirty));
   const curVault = (state && state.vault) || "";
   const key = `${isDirty}:${curVault}`;
 
@@ -4680,16 +4680,28 @@ function hideSynopsisModal() {
 }
 
 async function saveSynopsisFromModal() {
-  if (synopsisSaving || !targetSynopsisChapterFile) return;
+  if (synopsisSaving || !targetSynopsisChapterFile) return false;
   const newSummary = $("synopsisInput") ? $("synopsisInput").value.trim() : "";
-  const fileToSave = targetSynopsisChapterFile || currentFile;
+  const fileToSave = targetSynopsisChapterFile;
+  const originVault = (state && state.vault) || "";
 
   if (fileToSave === currentFile && typeof ta !== "undefined" && ta) {
-    setChapterSummaryInEditor(newSummary);
-  } else if (fileToSave && state?.book?.chapters) {
+    synopsisSaving = true;
+    try {
+      setChapterSummaryInEditor(newSummary);
+      synopsisOriginalValue = newSummary;
+    } catch (err) {
+      console.error("Errore salvataggio sinossi:", err);
+      showModal(t("modal_error"), String(err && err.message ? err.message : err), [[t("modal_close"), hideModal]]);
+      return false;
+    } finally {
+      synopsisSaving = false;
+    }
+    if (hasUnsavedSynopsis()) return true;
+  } else {
+    if (!fileToSave || !state?.book?.chapters) return false;
     const ch = state.book.chapters.find((x) => x.file === fileToSave);
-    if (!ch) return;
-    const originVault = (state && state.vault) || "";
+    if (!ch) return false;
     synopsisSaving = true;
     try {
       const res = await api("/api/chapter?file=" + encodeURIComponent(fileToSave));
@@ -4719,25 +4731,199 @@ async function saveSynopsisFromModal() {
           vault: originVault,
         }),
       });
-      if (saved && saved.error) throw new Error(saved.error);
+      if (saved && (saved.error || saved.ok === false)) throw new Error(saved.error || "Salvataggio sinossi non riuscito");
       if (((state && state.vault) || "") !== originVault) throw new Error("Il progetto è cambiato durante il salvataggio");
+      if (targetSynopsisChapterFile !== fileToSave) throw new Error("La sinossi è cambiata durante il salvataggio");
       ch.summary = newSummary;
       synopsisOriginalValue = newSummary;
     } catch (err) {
       console.error("Errore salvataggio sinossi:", err);
       showModal(t("modal_error"), String(err && err.message ? err.message : err), [[t("modal_close"), hideModal]]);
-      return;
+      // Error or conflict: keep the synopsis modal open with the draft intact.
+      return false;
     } finally {
       synopsisSaving = false;
     }
     // A later edit made while saving is a new draft, not part of the save.
-    if (hasUnsavedSynopsis()) return;
-  } else {
-    return;
+    if (hasUnsavedSynopsis()) return true;
   }
   hideSynopsisModal();
   renderBook();
   if (typeof currentViewMode !== "undefined" && currentViewMode === "cards") renderCorkboard();
+  return true;
+}
+
+/* ------------------------------------------------- chiusura finestra nativa
+ * The native window never trusts a page-side "dirty" flag alone: before a
+ * snapshot is read, input and actions are frozen in the same synchronous JS
+ * turn, then every draft source is collected. Unfreezing is explicit and
+ * token-scoped so a late release cannot unlock a newer close attempt. */
+let imeCompositionActive = false;
+let desktopCloseFrozen = false;
+let desktopCloseFreezeToken = 0;
+let desktopClosePrevPointerEvents = null;
+
+function hasPendingRename() {
+  try {
+    if (typeof isCommittingTitle !== "undefined" && isCommittingTitle) return true;
+    if (typeof isCommittingChapterTitle !== "undefined" && isCommittingChapterTitle) return true;
+    const bookInput = $("topbarBookTitleInput");
+    if (bookInput && !bookInput.classList.contains("hidden")) {
+      const saved = (state && state.book && state.book.title) || "";
+      if ((bookInput.value || "").trim() !== saved.trim()) return true;
+    }
+    const chapterInput = $("curNameInput");
+    if (chapterInput && !chapterInput.classList.contains("hidden")) {
+      const saved = (typeof currentTitle !== "undefined" && currentTitle) || "";
+      if ((chapterInput.value || "").trim() !== saved.trim()) return true;
+    }
+  } catch (_) {
+    return true;
+  }
+  return false;
+}
+
+function draftStateReasons() {
+  const reasons = [];
+  const add = (condition, name) => {
+    try {
+      if (condition) reasons.push(name);
+    } catch (_) {
+      reasons.push(name);
+    }
+  };
+  add(typeof dirty !== "undefined" && dirty, "chapter-dirty");
+  add(typeof saveTimer !== "undefined" && saveTimer, "chapter-timer");
+  add(typeof savePromise !== "undefined" && savePromise, "chapter-saving");
+  add(typeof saveRevision !== "undefined" && typeof lastSavedRevision !== "undefined" && saveRevision > lastSavedRevision, "chapter-revision");
+  add(typeof chapterConflictPending !== "undefined" && chapterConflictPending, "chapter-conflict");
+  add(typeof noteDirty !== "undefined" && noteDirty, "note-dirty");
+  add(typeof noteSaveTimer !== "undefined" && noteSaveTimer, "note-timer");
+  add(typeof noteSavePromise !== "undefined" && noteSavePromise, "note-saving");
+  add(typeof isSavingNote !== "undefined" && isSavingNote, "note-saving-flag");
+  add(typeof noteRevision !== "undefined" && typeof lastSavedNoteRevision !== "undefined" && noteRevision > lastSavedNoteRevision, "note-revision");
+  add(typeof hasUnsavedSynopsis === "function" && hasUnsavedSynopsis(), "synopsis-dirty");
+  add(typeof synopsisSaving !== "undefined" && synopsisSaving, "synopsis-saving");
+  add(imeCompositionActive, "ime-composition");
+  try {
+    if (typeof imeCompositionActive !== "undefined" && !imeCompositionActive) {
+      const active = typeof document !== "undefined" ? document.activeElement : null;
+      if (active && active.isComposing) reasons.push("ime-composition");
+    }
+  } catch (_) {
+    reasons.push("ime-composition");
+  }
+  add(hasPendingRename(), "rename-pending");
+  return reasons;
+}
+
+function hasPendingDrafts() {
+  try {
+    return draftStateReasons().length > 0;
+  } catch (_) {
+    return true;
+  }
+}
+
+function desktopCloseReasons() {
+  const reasons = draftStateReasons();
+  const add = (condition, name) => {
+    try {
+      if (condition) reasons.push(name);
+    } catch (_) {
+      reasons.push(name);
+    }
+  };
+  add(typeof isLoadingChapter !== "undefined" && isLoadingChapter, "chapter-loading");
+  add(typeof isLoadingNote !== "undefined" && isLoadingNote, "note-loading");
+  add(typeof isProjectSwitching !== "undefined" && isProjectSwitching, "project-transition");
+  add(typeof isBuilding !== "undefined" && isBuilding, "build");
+  return reasons;
+}
+
+function hasUnsavedWork() {
+  try {
+    return desktopCloseReasons().length > 0;
+  } catch (_) {
+    return true;
+  }
+}
+
+function desktopCloseBlockEvent(event) {
+  if (!desktopCloseFrozen || !event) return;
+  if (event.type === "compositionend") return;
+  if ((event.type === "beforeinput" || event.type === "input") &&
+      (event.isComposing || (typeof event.inputType === "string" && event.inputType.toLowerCase().includes("composition")))) {
+    return;
+  }
+  try { event.preventDefault(); } catch (_) {}
+  try { event.stopImmediatePropagation(); } catch (_) {}
+}
+
+function desktopCloseBegin(token) {
+  if (!desktopCloseFrozen) {
+    desktopCloseFrozen = true;
+    try {
+      desktopClosePrevPointerEvents = document.documentElement.style.pointerEvents;
+      document.documentElement.style.pointerEvents = "none";
+      document.documentElement.classList.add("pubcraft-close-frozen");
+    } catch (_) {}
+  }
+  desktopCloseFreezeToken = token;
+  const reasons = desktopCloseReasons();
+  return JSON.stringify({ token, clean: reasons.length === 0, reasons });
+}
+
+function desktopCloseCancel(token) {
+  if (token !== undefined && token !== desktopCloseFreezeToken) return false;
+  if (!desktopCloseFrozen) return true;
+  desktopCloseFrozen = false;
+  try {
+    if (desktopClosePrevPointerEvents !== null) {
+      document.documentElement.style.pointerEvents = desktopClosePrevPointerEvents;
+    } else {
+      document.documentElement.style.removeProperty("pointer-events");
+    }
+    document.documentElement.classList.remove("pubcraft-close-frozen");
+  } catch (_) {}
+  desktopClosePrevPointerEvents = null;
+  return true;
+}
+
+window.__pubcraftDesktopHasUnsavedChanges = function () {
+  try { return hasUnsavedWork(); } catch (_) { return true; }
+};
+window.__pubcraftDesktopBeginClose = function (token) {
+  try { return desktopCloseBegin(token); } catch (_) {
+    return JSON.stringify({ token, clean: false, reasons: ["error"] });
+  }
+};
+window.__pubcraftDesktopCancelClose = function (token) {
+  try { return desktopCloseCancel(token); } catch (_) { return false; }
+};
+
+function initDesktopCloseInputTracking() {
+  const blockedEvents = [
+    "keydown", "keypress", "keyup", "beforeinput", "input", "paste", "cut",
+    "drop", "dragstart", "dragenter", "dragover", "dragleave", "dragend",
+    "mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu",
+    "wheel", "touchstart", "touchmove", "touchend", "touchcancel",
+    "pointerdown", "pointermove", "pointerup", "pointercancel",
+    "compositionstart", "compositionupdate", "compositionend",
+    "focusin", "focusout", "blur", "submit", "change"
+  ];
+  for (const type of blockedEvents) {
+    window.addEventListener(type, desktopCloseBlockEvent, true);
+  }
+  document.addEventListener("compositionstart", () => { imeCompositionActive = true; }, true);
+  document.addEventListener("compositionupdate", () => { imeCompositionActive = true; }, true);
+  document.addEventListener("compositionend", () => { imeCompositionActive = false; }, true);
+  document.addEventListener("beforeinput", (e) => {
+    if (e && e.isComposing) imeCompositionActive = true;
+  }, true);
+  document.addEventListener("input", (e) => {
+    if (e && e.isComposing) imeCompositionActive = true;
+  }, true);
 }
 
 function updateWordCount(n) {
@@ -5623,6 +5809,7 @@ function saveNow() {
         }
         if (saveRevision <= lastSavedRevision) {
           dirty = false;
+          if (savePromise === task) savePromise = null;
           await notifyClientDirty();
           setState(t("save_saved") + fmtTime());
         } else {
@@ -5646,6 +5833,10 @@ function saveNow() {
 
   saveQueue = task.catch(() => {});
   savePromise = task;
+  const clearSavePromise = () => {
+    if (savePromise === task) savePromise = null;
+  };
+  task.then(clearSavePromise, clearSavePromise);
   return task;
 }
 
@@ -9278,6 +9469,8 @@ async function saveCurrentNote(opts = {}) {
 
           if (noteRevision <= lastSavedNoteRevision) {
             noteDirty = false;
+            isSavingNote = false;
+            if (noteSavePromise === task) noteSavePromise = null;
             await notifyClientDirty();
             setNoteStatus(t("save_saved"));
             setTimeout(() => {
@@ -9802,13 +9995,15 @@ function sendClientCleanBeacon() {
 window.addEventListener("pagehide", sendClientCleanBeacon);
 
 window.addEventListener("beforeunload", (e) => {
-  if (dirty || (typeof noteDirty !== "undefined" && noteDirty) || hasUnsavedSynopsis() || synopsisSaving) {
+  if (hasPendingDrafts()) {
     e.preventDefault();
     e.returnValue = "";
   } else {
     sendClientCleanBeacon();
   }
 });
+
+initDesktopCloseInputTracking();
 
 const initLang = detectLanguage();
 setLanguage(initLang);
