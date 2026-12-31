@@ -775,6 +775,15 @@ $("btnPrint").addEventListener("click", () => {
   window.open("/api/watch/pdf", "_blank", "noopener");
 });
 
+// Live Watch is read-only: the native close protocol can close it cleanly
+// without a "modifiche non salvate" confirmation. Other dirty browser clients
+// are still considered by the host close flow.
+window.__pubcraftDesktopHasUnsavedChanges = function () { return false; };
+window.__pubcraftDesktopBeginClose = function (token) {
+  return JSON.stringify({ token, clean: true, reasons: [], clientId: "" });
+};
+window.__pubcraftDesktopCancelClose = function () { return true; };
+
 function notifyNativeDesktopReady() {
   if (!window.__pubcraftNativeWindow) return;
   try {

@@ -82,13 +82,19 @@ func openExistingDesktopInstanceFor(requestedVault string, timeout time.Duration
 					}
 					return true
 				}
-				message := "PubCraft è già in esecuzione in una finestra nativa, ma non è stato possibile portarla in primo piano."
-				if differentBook != "" {
-					message += "\n\n" + differentBook
+				// During startup the descriptor is already native before the
+				// window is ready to be presented. Wait for the presentation
+				// hook (or for the descriptor to switch to browser fallback)
+				// instead of showing a misleading warning.
+				if time.Now().After(deadline) {
+					if differentBook != "" {
+						fmt.Fprintln(os.Stderr, differentBook)
+						showDesktopNotice(differentBook)
+					}
+					return true
 				}
-				fmt.Fprintln(os.Stderr, message)
-				showDesktopNotice(message)
-				return true
+				time.Sleep(50 * time.Millisecond)
+				continue
 			}
 			fmt.Fprintf(os.Stderr, "PubCraft è già in esecuzione: apro l'istanza esistente nel browser (%s).\n", inst.URL)
 			if differentBook != "" {

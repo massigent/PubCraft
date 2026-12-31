@@ -137,6 +137,87 @@ func TestOpenExistingDesktopInstanceNativeReportsDifferentBook(t *testing.T) {
 	}
 }
 
+func TestOpenExistingDesktopInstanceNativeWaitsUntilWindowReady(t *testing.T) {
+	t.Setenv("PUBCRAFT_CONFIG_DIR", t.TempDir())
+	marker := fakeBrowserOpener(t)
+	var presents atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/state":
+			_, _ = io.WriteString(w, `{"vault":"/book/a","book":{"chapters":[]}}`)
+		case "/api/desktop-present":
+			if r.Method != http.MethodPost {
+				http.Error(w, "method", http.StatusMethodNotAllowed)
+				return
+			}
+			if presents.Add(1) < 3 {
+				http.Error(w, "window not ready", http.StatusConflict)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	if err := writeInstanceDescriptorState(12345, srv.URL, "/book/a", instanceModeNative); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	stderr := captureStderr(t, func() {
+		ok = openExistingDesktopInstanceFor("/book/a", time.Second)
+	})
+	if !ok {
+		t.Fatal("second launch did not handle existing native instance")
+	}
+	if presents.Load() != 3 {
+		t.Fatalf("native present requests = %d, want 3 (retry until ready)", presents.Load())
+	}
+	if strings.Contains(stderr, "non è stato possibile portarla in primo piano") {
+		t.Fatalf("startup retry showed misleading warning: %q", stderr)
+	}
+	if data, err := os.ReadFile(marker); err == nil && strings.TrimSpace(string(data)) != "" {
+		t.Fatalf("second launch opened a browser editor while native window was starting: %q", data)
+	}
+}
+
+func TestOpenExistingDesktopInstanceNativeStaysSilentWhenNeverReady(t *testing.T) {
+	t.Setenv("PUBCRAFT_CONFIG_DIR", t.TempDir())
+	marker := fakeBrowserOpener(t)
+	var presents atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/state":
+			_, _ = io.WriteString(w, `{"vault":"/book/a","book":{"chapters":[]}}`)
+		case "/api/desktop-present":
+			presents.Add(1)
+			http.Error(w, "window not ready", http.StatusConflict)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	if err := writeInstanceDescriptorState(12345, srv.URL, "/book/a", instanceModeNative); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	stderr := captureStderr(t, func() {
+		ok = openExistingDesktopInstanceFor("/book/a", 150*time.Millisecond)
+	})
+	if !ok {
+		t.Fatal("second launch did not handle starting native instance")
+	}
+	if presents.Load() == 0 {
+		t.Fatal("second launch did not attempt to present the starting window")
+	}
+	if strings.TrimSpace(stderr) != "" {
+		t.Fatalf("second launch during startup was not silent: %q", stderr)
+	}
+	if data, err := os.ReadFile(marker); err == nil && strings.TrimSpace(string(data)) != "" {
+		t.Fatalf("second launch opened a browser editor while native window was starting: %q", data)
+	}
+}
+
 func TestOpenExistingDesktopInstanceFallbackOpensBrowserAndReportsDifferentBook(t *testing.T) {
 	t.Setenv("PUBCRAFT_CONFIG_DIR", t.TempDir())
 	marker := fakeBrowserOpener(t)

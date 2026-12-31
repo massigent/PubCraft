@@ -99,6 +99,24 @@ async function testSupersededPDFLoads() {
   console.log('PASS: late network and PDF.js loader results cannot overwrite a newer generation');
 }
 
+// Live Watch reports a clean close snapshot so the native window closes
+// without an unnecessary unsaved-changes confirmation.
+{
+  const watch = fs.readFileSync(path.join(__dirname, '../src/pubcraftgui/web/static/watch.js'), 'utf8');
+  const start = watch.indexOf('window.__pubcraftDesktopHasUnsavedChanges');
+  const end = watch.indexOf('function notifyNativeDesktopReady', start);
+  assert(start >= 0 && end > start, 'watch close hooks not found');
+  const ctx = vm.createContext({ window: {} });
+  vm.runInContext(watch.slice(start, end), ctx);
+  assert.equal(ctx.window.__pubcraftDesktopHasUnsavedChanges(), false);
+  const snap = JSON.parse(ctx.window.__pubcraftDesktopBeginClose(7));
+  assert.equal(snap.token, 7);
+  assert.equal(snap.clean, true);
+  assert.deepEqual(snap.reasons, []);
+  assert.equal(ctx.window.__pubcraftDesktopCancelClose(7), true);
+  console.log('PASS: watch close snapshot is clean without drafts');
+}
+
 (async () => {
   const h = harness(); await h.view.mount();
   assert.equal(h.target.children.length, 1000); assert.equal(h.fetches, 1); assert.equal(h.live().length, 0);
