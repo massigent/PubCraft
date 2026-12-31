@@ -4647,8 +4647,16 @@ function updateSynopsisButton(summary) {
 }
 
 let targetSynopsisChapterFile = null;
+let synopsisOriginalValue = "";
+let synopsisSaving = false;
+
+function hasUnsavedSynopsis() {
+  const input = $("synopsisInput");
+  return !!targetSynopsisChapterFile && !!input && input.value !== synopsisOriginalValue;
+}
 
 function openSynopsisModal(targetFile) {
+  if (synopsisSaving) return;
   targetSynopsisChapterFile = (typeof targetFile === "string" && targetFile) ? targetFile : currentFile;
   if (!targetSynopsisChapterFile) return;
 
@@ -4659,17 +4667,20 @@ function openSynopsisModal(targetFile) {
     const ch = state.book.chapters.find((x) => x.file === targetSynopsisChapterFile);
     if (ch) currentSummary = ch.summary || "";
   }
+  synopsisOriginalValue = currentSummary;
   if ($("synopsisInput")) $("synopsisInput").value = currentSummary;
   if ($("synopsisModal")) $("synopsisModal").classList.remove("hidden");
   if ($("synopsisInput")) $("synopsisInput").focus();
 }
 
 function hideSynopsisModal() {
+  if (synopsisSaving) return;
   if ($("synopsisModal")) $("synopsisModal").classList.add("hidden");
   targetSynopsisChapterFile = null;
 }
 
 async function saveSynopsisFromModal() {
+  if (synopsisSaving || !targetSynopsisChapterFile) return;
   const newSummary = $("synopsisInput") ? $("synopsisInput").value.trim() : "";
   const fileToSave = targetSynopsisChapterFile || currentFile;
 
@@ -4677,40 +4688,52 @@ async function saveSynopsisFromModal() {
     setChapterSummaryInEditor(newSummary);
   } else if (fileToSave && state?.book?.chapters) {
     const ch = state.book.chapters.find((x) => x.file === fileToSave);
-    if (ch) {
-      ch.summary = newSummary;
-      try {
-        const res = await api("/api/chapter?file=" + encodeURIComponent(fileToSave));
-        if (res && res.content !== undefined) {
-          let updated = "";
-          const fmMatch = res.content.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(\r?\n[\s\S]*)$/);
-          if (fmMatch) {
-            let fm = fmMatch[1];
-            const body = fmMatch[2];
-            if (/^(?:summary|synopsis):/mi.test(fm)) {
-              fm = fm.replace(/^(?:summary|synopsis):.*$/mi, newSummary ? `summary: ${JSON.stringify(newSummary)}` : "");
-            } else if (newSummary) {
-              fm = `${fm.trim()}\nsummary: ${JSON.stringify(newSummary)}`;
-            }
-            updated = `---\n${fm.trim()}\n---${body}`;
-          } else {
-            updated = `---\nsummary: ${JSON.stringify(newSummary)}\n---\n\n${res.content}`;
-          }
-          await api("/api/save", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              file: fileToSave,
-              content: updated,
-              base_version: res.version,
-              vault: (state && state.vault) || "",
-            }),
-          });
+    if (!ch) return;
+    const originVault = (state && state.vault) || "";
+    synopsisSaving = true;
+    try {
+      const res = await api("/api/chapter?file=" + encodeURIComponent(fileToSave));
+      if (!res || res.content === undefined) throw new Error("Impossibile leggere il capitolo");
+      if (((state && state.vault) || "") !== originVault) throw new Error("Il progetto è cambiato durante il salvataggio");
+      let updated = "";
+      const fmMatch = res.content.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(\r?\n[\s\S]*)$/);
+      if (fmMatch) {
+        let fm = fmMatch[1];
+        const body = fmMatch[2];
+        if (/^(?:summary|synopsis):/mi.test(fm)) {
+          fm = fm.replace(/^(?:summary|synopsis):.*$/mi, newSummary ? `summary: ${JSON.stringify(newSummary)}` : "");
+        } else if (newSummary) {
+          fm = `${fm.trim()}\nsummary: ${JSON.stringify(newSummary)}`;
         }
-      } catch (err) {
-        console.error("Errore salvataggio sinossi:", err);
+        updated = `---\n${fm.trim()}\n---${body}`;
+      } else {
+        updated = `---\nsummary: ${JSON.stringify(newSummary)}\n---\n\n${res.content}`;
       }
+      const saved = await api("/api/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          file: fileToSave,
+          content: updated,
+          base_version: res.version,
+          vault: originVault,
+        }),
+      });
+      if (saved && saved.error) throw new Error(saved.error);
+      if (((state && state.vault) || "") !== originVault) throw new Error("Il progetto è cambiato durante il salvataggio");
+      ch.summary = newSummary;
+      synopsisOriginalValue = newSummary;
+    } catch (err) {
+      console.error("Errore salvataggio sinossi:", err);
+      showModal(t("modal_error"), String(err && err.message ? err.message : err), [[t("modal_close"), hideModal]]);
+      return;
+    } finally {
+      synopsisSaving = false;
     }
+    // A later edit made while saving is a new draft, not part of the save.
+    if (hasUnsavedSynopsis()) return;
+  } else {
+    return;
   }
   hideSynopsisModal();
   renderBook();
@@ -9779,7 +9802,7 @@ function sendClientCleanBeacon() {
 window.addEventListener("pagehide", sendClientCleanBeacon);
 
 window.addEventListener("beforeunload", (e) => {
-  if (dirty || (typeof noteDirty !== "undefined" && noteDirty)) {
+  if (dirty || (typeof noteDirty !== "undefined" && noteDirty) || hasUnsavedSynopsis() || synopsisSaving) {
     e.preventDefault();
     e.returnValue = "";
   } else {
