@@ -6518,6 +6518,10 @@ func apiOpenPath(w http.ResponseWriter, r *http.Request) {
 }
 
 func apiViewPrint(w http.ResponseWriter, r *http.Request) {
+	// Print artifacts can contain book-supplied HTML/SVG. Never run them in
+	// the editor's origin, including HTML served as a secondary resource.
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	vDir := getVaultDir()
 	if vDir == "" {
 		http.Error(w, "Nessun vault aperto", 404)
