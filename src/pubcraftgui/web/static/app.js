@@ -5570,16 +5570,16 @@ async function flushBeforeVaultSwitch() {
 }
 
 async function openChapter(file, force = false) {
-  if ((isProjectSwitching || isBuilding) && !force) return;
-  if (currentFile && currentFile === file && !isLoadingChapter) return;
+  if ((isProjectSwitching || isBuilding) && !force) return false;
+  if (currentFile && currentFile === file && !isLoadingChapter) return true;
   if (dirty || saveTimer || savePromise || (currentFile && saveRevision !== lastSavedRevision)) {
     const ok = await flushSave();
     if (!ok) {
-      if (chapterConflictPending) return; // resta sul capitolo: prima risolvi il conflitto
+      if (chapterConflictPending) return false; // resta sul capitolo: prima risolvi il conflitto
       showModal(t("save_failed"),
         t("save_failed_change_ch"),
         [[t("btn_retry_save"), async () => { hideModal(); await saveNow(); }], [t("btn_cancel"), hideModal]]);
-      return;
+      return false;
     }
   }
 
@@ -5588,11 +5588,12 @@ async function openChapter(file, force = false) {
   isLoadingChapter = true;
   ta.readOnly = true;
   setState(t("loading_chapter"), "busy");
+  let opened = false;
 
   try {
     const res = await api("/api/chapter?file=" + encodeURIComponent(file));
     if (thisNavId !== chapterNavId || targetVault !== ((state && state.vault) || "") || ((isProjectSwitching || isBuilding) && !force)) {
-      return;
+      return false;
     }
     if (res.vault !== targetVault) throw new Error("Il progetto attivo è cambiato: riapri il libro prima di modificare il capitolo.");
     currentFile = file;
@@ -5617,6 +5618,7 @@ async function openChapter(file, force = false) {
     renderPreview();
     updateDocVisibility();
     if (typeof updateFocusHud === "function" && isFocusMode) updateFocusHud();
+    opened = true;
   } catch (err) {
     if (thisNavId === chapterNavId) {
       isLoadingChapter = false;
@@ -5632,6 +5634,7 @@ async function openChapter(file, force = false) {
       }
     }
   }
+  return opened;
 }
 
 /* -------------------------------------------------------------- autosave */
@@ -10101,6 +10104,13 @@ function updatePubStatusUI() {
       break;
   }
 
+  if (window.__pubcraftNativeWindow) {
+    // The native window cancels WebKit downloads: let the known artifact link
+    // reach the browser export path without a download attribute.
+    dlBtn.removeAttribute("download");
+  } else if (!dlBtn.hasAttribute("download")) {
+    dlBtn.setAttribute("download", "");
+  }
   const art = pubState[pubState.target + "Artifact"];
   if (art && art.download_url) {
     dlBtn.href = art.download_url;
@@ -11854,15 +11864,31 @@ initBookMenu();
 initChapterTitleEditing();
 initSettingsMenu();
 
-const initialStateReady = refreshState().then(() => {
+function notifyNativeDesktopReady() {
+  if (!window.__pubcraftNativeWindow) return;
+  try {
+    fetch("/api/desktop-ready", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      keepalive: true
+    }).catch(() => {});
+  } catch (_) {}
+}
+
+const initialStateReady = refreshState().then(async () => {
   initTheme();
   loadCovers();
   initStyleMenu();
   initOpeningMenu();
   initTopbarTitleEditing();
   initNotebook();
+  let ready = true;
   if (state.book && state.book.chapters.length) {
-    openChapter(state.book.chapters[0].file);
-    setView("split");
+    ready = await openChapter(state.book.chapters[0].file);
+    if (ready) setView("split");
   }
+  if (ready) notifyNativeDesktopReady();
+}).catch((err) => {
+  console.error("Avvio editor non riuscito:", err);
 });

@@ -25,3 +25,5 @@ PubCraft; upstream tests, demos and assets are omitted. Changes from v0.0.88:
   user gesture reaches `OnExternalRequest`, which the host app allowlists to
   http(s), mailto and its explicit local browser routes.
 - Non-policy callers keep the upstream behaviour (including `OnNewWindow`).
+- With `NoBridge`, `Init` user scripts no longer receive the bridge bind script
+  that references the absent `window.__webview__`.

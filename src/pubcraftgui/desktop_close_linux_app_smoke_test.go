@@ -196,6 +196,8 @@ func startRealEditorHarness(t *testing.T) *realEditorHarness {
 	mux.HandleFunc("/api/client-dirty", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"ok":true}`)
 	})
+	mux.HandleFunc("/api/desktop-ready", apiDesktopReady)
+	mux.HandleFunc("/api/publication-preview/", apiPublicationPreviewRoute)
 	mux.HandleFunc("/report", func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case h.reports <- r.URL.Query():

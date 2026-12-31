@@ -102,6 +102,39 @@ func linuxResolveFunc(name string, fn any) error {
 	return nil
 }
 
+func linuxGTK4Runtime() bool {
+	symbol, err := purego.Dlsym(purego.RTLD_DEFAULT, "gtk_window_set_child")
+	return err == nil && symbol != 0
+}
+
+func linuxSetWindowVisible(window uintptr, gtk4, visible bool) error {
+	if window == 0 {
+		return fmt.Errorf("finestra GTK non disponibile")
+	}
+	if gtk4 {
+		var setVisible func(uintptr, bool)
+		if err := linuxResolveFunc("gtk_widget_set_visible", &setVisible); err != nil {
+			return err
+		}
+		setVisible(window, visible)
+		return nil
+	}
+	if visible {
+		var show func(uintptr)
+		if err := linuxResolveFunc("gtk_widget_show", &show); err != nil {
+			return err
+		}
+		show(window)
+		return nil
+	}
+	var hide func(uintptr)
+	if err := linuxResolveFunc("gtk_widget_hide", &hide); err != nil {
+		return err
+	}
+	hide(window)
+	return nil
+}
+
 func linuxCString(ptr uintptr) string {
 	if ptr == 0 {
 		return ""
@@ -359,10 +392,7 @@ func attachLinuxGTKCloseHandler(w glaze.WebView, flow *desktopCloseFlow) (*linux
 		return nil, err
 	}
 
-	gtk4 := false
-	if symbol, err := purego.Dlsym(purego.RTLD_DEFAULT, "gtk_window_set_child"); err == nil && symbol != 0 {
-		gtk4 = true
-	}
+	gtk4 := linuxGTK4Runtime()
 	webview, err := linuxFindWebView(window, gtk4)
 	if err != nil {
 		return nil, err

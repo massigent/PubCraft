@@ -1509,7 +1509,9 @@ func (w *webview) rebuildScriptsLocked() {
 	for _, src := range w.userScriptSrcs {
 		addUserScript(w.manager, src)
 	}
-	addUserScript(w.manager, createBindScript(w.bindingNamesLocked()))
+	if !w.noBridge {
+		addUserScript(w.manager, createBindScript(w.bindingNamesLocked()))
+	}
 }
 
 func (w *webview) bindingNamesLocked() []string {

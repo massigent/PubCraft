@@ -11,14 +11,46 @@ import (
 	"sync"
 )
 
-// The experimental embedded window is disabled until navigation is confined
-// before the bridge is installed and close handling cannot discard drafts.
-// Do not expose an opt-in: untrusted documents can currently reach the bridge.
-const desktopNativeSafetyBlocked = true
-
 var nativeDesktopCloseRequest struct {
 	sync.RWMutex
 	request func()
+}
+
+// The native Linux startup waits for this explicit ready signal from app.js
+// before showing/unlocking the editor. It is set only for the duration of a
+// startup attempt; a browser-only or later page request is a no-op.
+var desktopEditorReady struct {
+	sync.Mutex
+	ch chan struct{}
+}
+
+func armDesktopEditorReady() <-chan struct{} {
+	ch := make(chan struct{}, 1)
+	desktopEditorReady.Lock()
+	desktopEditorReady.ch = ch
+	desktopEditorReady.Unlock()
+	return ch
+}
+
+func disarmDesktopEditorReady(ch <-chan struct{}) {
+	desktopEditorReady.Lock()
+	if desktopEditorReady.ch == ch {
+		desktopEditorReady.ch = nil
+	}
+	desktopEditorReady.Unlock()
+}
+
+func signalDesktopEditorReady() {
+	desktopEditorReady.Lock()
+	ch := desktopEditorReady.ch
+	desktopEditorReady.Unlock()
+	if ch == nil {
+		return
+	}
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
 }
 
 func setNativeDesktopCloseRequest(request func()) {
@@ -189,6 +221,40 @@ func allowedDesktopBrowserURL(candidate, appURL string) bool {
 	default:
 		return false
 	}
+}
+
+// allowedDesktopPreviewDownloadURL permits only the exact download link of a
+// publication preview artifact that the server created and whose file still
+// exists. This is the first-round Linux export path: the native window cancels
+// WebKit downloads and hands this one known link to the system browser.
+func allowedDesktopPreviewDownloadURL(candidate, appURL string) bool {
+	app, err := url.Parse(appURL)
+	if err != nil || app.Scheme != "http" || app.Host == "" || app.User != nil {
+		return false
+	}
+	u, err := url.Parse(candidate)
+	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	if !u.IsAbs() {
+		if !strings.HasPrefix(candidate, "/") || strings.HasPrefix(candidate, "//") {
+			return false
+		}
+		u = app.ResolveReference(u)
+	}
+	if u.Scheme != "http" || !strings.EqualFold(u.Host, app.Host) {
+		return false
+	}
+	const prefix = "/api/publication-preview/"
+	if !strings.HasPrefix(u.Path, prefix) {
+		return false
+	}
+	parts := strings.Split(strings.TrimPrefix(u.Path, prefix), "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] != "download" {
+		return false
+	}
+	art := getPreviewArtifact(parts[0])
+	return art != nil && fileExists(art.FilePath)
 }
 
 func externalDesktopURL(candidate, appURL string) bool {

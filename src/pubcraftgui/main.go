@@ -6837,6 +6837,15 @@ func getAnyClientDirty() (bool, string, string) {
 	return false, "", ""
 }
 
+func apiDesktopReady(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Metodo non consentito", http.StatusMethodNotAllowed)
+		return
+	}
+	signalDesktopEditorReady()
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func apiClientDirty(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		dirty, desc, vault := getAnyClientDirty()
@@ -6998,6 +7007,7 @@ func main() {
 	mux.HandleFunc("/api/diagnostics/events", apiDiagEvents)
 	mux.HandleFunc("/api/diagnostics/report", apiDiagReport)
 	mux.HandleFunc("/api/diagnostics/export", apiDiagExport)
+	mux.HandleFunc("/api/desktop-ready", apiDesktopReady)
 	mux.HandleFunc("/api/client-dirty", apiClientDirty)
 
 	// Watch Mode endpoints
@@ -7123,10 +7133,10 @@ func main() {
 				}
 			case <-parentGone:
 			}
-			removeInstanceDescriptor()
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			_ = srv.Shutdown(ctx)
 			cancel()
+			removeInstanceDescriptor()
 			return
 		}
 	}()
@@ -7182,6 +7192,7 @@ func securityMiddleware(next http.Handler) http.Handler {
 		// 3. Controllo Metodo e Content-Type per endpoint di modifica
 		mutatingPrefixes := []string{
 			"/api/save", "/api/newproject", "/api/openat", "/api/mkdir",
+			"/api/desktop-ready",
 			"/api/import", "/api/addcover", "/api/delcover", "/api/useasepubcover",
 			"/api/setstyle", "/api/setfont", "/api/setscenebreak", "/api/setopening", "/api/setchapterstart", "/api/setrunningheads", "/api/setfrontmatternumbers",
 			"/api/importdocx", "/api/import-manuscript", "/api/newchapter", "/api/reorder", "/api/deletechapter",

@@ -14,10 +14,14 @@ import (
 
 func init() { runtime.LockOSThread() }
 
-func nativeDesktopEnabled() bool { return !desktopNativeSafetyBlocked }
+// The Windows native window remains disabled: its close protocol, download
+// handling and shutdown/logoff lifetime are not yet independently tested.
+const windowsDesktopNativeSafetyBlocked = true
+
+func nativeDesktopEnabled() bool { return !windowsDesktopNativeSafetyBlocked }
 
 func nativeDesktopSafetyWarning() string {
-	if desktopNativeSafetyBlocked {
+	if windowsDesktopNativeSafetyBlocked {
 		return "La finestra nativa è temporaneamente disabilitata per sicurezza. PubCraft si apre nel browser."
 	}
 	return ""
@@ -72,7 +76,7 @@ func newWindowsDesktopWindow(appURL string) (glaze.WebView, func(), func(), erro
 }
 
 func serveApplication(server *http.Server, listener net.Listener, appURL string, launch, useNative bool, shutdown func()) error {
-	if !useNative || desktopNativeSafetyBlocked {
+	if !useNative || windowsDesktopNativeSafetyBlocked {
 		return serveBrowser(server, listener, appURL, launch)
 	}
 	w, requestClose, cleanup, err := newWindowsDesktopWindow(appURL)

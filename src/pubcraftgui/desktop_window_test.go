@@ -132,7 +132,7 @@ func TestDesktopDownloadTargetExistingName(t *testing.T) {
 
 func TestServeApplicationWithoutWindow(t *testing.T) {
 	for _, requested := range []bool{false, true} {
-		t.Run(map[bool]string{false: "browser", true: "native requested but blocked"}[requested], func(t *testing.T) {
+		t.Run(map[bool]string{false: "browser", true: "native requested"}[requested], func(t *testing.T) {
 			testServeApplicationWithoutWindow(t, requested)
 		})
 	}
@@ -140,9 +140,6 @@ func TestServeApplicationWithoutWindow(t *testing.T) {
 
 func testServeApplicationWithoutWindow(t *testing.T, requested bool) {
 	t.Helper()
-	if nativeDesktopEnabled() {
-		t.Fatal("unsafe native desktop must remain disabled")
-	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +163,7 @@ func testServeApplicationWithoutWindow(t *testing.T, requested bool) {
 		t.Errorf("response = %q, %v", body, err)
 	}
 	_ = server.Close()
-	if err := <-done; err != http.ErrServerClosed {
-		t.Errorf("Serve returned %v, want ErrServerClosed", err)
+	if err := <-done; err != nil && err != http.ErrServerClosed {
+		t.Errorf("Serve returned %v, want nil or ErrServerClosed", err)
 	}
 }
