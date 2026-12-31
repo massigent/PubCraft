@@ -2,7 +2,7 @@
 
 PubCraft is pre-release software. Entries describe changes relative to the previous public tag, not a promise of distributor certification or perfect conversion of every manuscript.
 
-## [1.0.0-beta.4] — candidate, validation in progress
+## [1.0.0-beta.4]
 
 ### Added — native Linux editor window
 
@@ -10,13 +10,13 @@ PubCraft is pre-release software. Entries describe changes relative to the previ
 - The window waits for the editor ready signal and falls back to the browser on startup errors or missing display/GTK/WebKit runtime. Unsaved drafts require explicit close confirmation; a crashed renderer can still close. Live Watch (`--watch`) is read-only and closes without that confirmation when there are no drafts. A second launch during startup waits for readiness or browser fallback instead of warning, and stays silent if the window is still not presentable at the timeout.
 - Shared editor changes in `app.js` apply on all platforms: chapter deletion clears stale drafts/revisions and confirms removing a missing chapter with open text; synopsis drafts survive failure/conflict and compare normalized values; preview links are delegated from the sandboxed iframe and use `noopener`.
 - Windows still opens the editor in the browser. The macOS native window, Universal 2 binaries and package are unchanged from beta.3, while the shared `app.js` changes above apply on macOS too.
-- The Linux native window was tested under Xvfb only with GTK 3 + WebKitGTK 4.1, not on a physical desktop, on the GTK 4 + WebKitGTK 6.0 fallback path, or in distributed packages. Keep backups and a separate copy of the book. This candidate has not been validated or published yet; CI and manual checks are pending, and there are no beta.4 release downloads published yet.
+- The Linux native window was tested under Xvfb only with GTK 3 + WebKitGTK 4.1, not on a physical desktop, on the GTK 4 + WebKitGTK 6.0 fallback path, or in distributed packages. Keep backups and a separate copy of the book. See the [beta.4 validation record](docs/RELEASE_VALIDATION_1.0.0-beta.4.md).
 
 ### Fixed
 
 - **Windows project protection:** the guard between projects (serialising project-changing requests and rejecting stale-project origins) was ineffective on Windows through beta.3 because URL paths were cleaned with `filepath.Clean`, which turns `/api/...` into `\api\...` there, so no guarded endpoint matched. URL paths now use `path.Clean`, a cross-platform regression test covers the guarded endpoints, and the Windows CI job runs `go test -tags webview -count=1 ./...` again.
 
-Full bilingual details: [beta.4 candidate notes](RELEASE_NOTES_1.0.0-beta.4.md).
+Full bilingual details: [beta.4 notes](RELEASE_NOTES_1.0.0-beta.4.md).
 
 ## [1.0.0-beta.3]
 

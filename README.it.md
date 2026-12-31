@@ -9,9 +9,7 @@ PubCraft è gratuito e open source: editor locale nel browser, compilatore CLI i
 [![CI](https://github.com/massigent/PubCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/massigent/PubCraft/actions/workflows/ci.yml)
 [![Licenza MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Ultima release pubblicata: 1.0.0-beta.3 — finestra macOS nativa. Software beta, non una release definitiva.**
-
-**Candidata 1.0.0-beta.4 — finestra nativa Linux.** [Note di rilascio](RELEASE_NOTES_1.0.0-beta.4.md). I link di download qui sotto usano il tag `v1.0.0-beta.4` e saranno attivi dopo la pubblicazione della release; finché la validazione non è completa, la beta 3 resta l'ultimo download pubblicato.
+**Ultima release pubblicata: 1.0.0-beta.4 — finestra nativa Linux. Software beta, non una release definitiva.** [Note di rilascio](RELEASE_NOTES_1.0.0-beta.4.md).
 
 ### Download (1.0.0-beta.4)
 
@@ -29,7 +27,7 @@ Release precedente (ripiego): [download e note beta 3](https://github.com/massig
 
 **Installazione Mac:** estrai il ZIP e trascina `PubCraft.app` in Applicazioni, oppure usa il DMG come prima. **Richiede macOS 13 Ventura o successivo; Rosetta non serve.** Launcher, compilatore, GUI e helper PDF contengono entrambi i tipi di processore. Chiudi la vecchia app prima di sostituirla.
 
-La candidata 1.0.0-beta.4 apre l'editor in una finestra nativa GTK 3 + WebKitGTK 4.1/4.0 su Linux (`libgtk-3.so.0` con `libwebkit2gtk-4.1.so.0` o `libwebkit2gtk-4.0.so.37`); GTK 4 + WebKitGTK 6.0 (`libgtk-4.so.1` con `libwebkitgtk-6.0.so.4`) viene usato solo quando lo stack GTK 3 manca ed è disponibile uno strumento di conferma chiusura `zenity`/`kdialog`/`xmessage`, altrimenti ricade sul browser. Windows continua a usare il browser. La finestra nativa macOS, i binari Universal 2 e il pacchetto restano invariati rispetto alla beta 3, ma le modifiche condivise di `app.js` per eliminazione capitoli, bozze della sinossi e link dell'anteprima valgono su tutti i sistemi. La finestra nativa Linux è stata provata solo sotto Xvfb con GTK 3 + WebKitGTK 4.1, non su un desktop reale, sul ripiego GTK 4 né nei pacchetti distribuiti: conserva backup e una copia separata del libro. Vedi lo [stato della finestra desktop](docs/desktop-window.md). La generazione PDF richiede ancora un renderer adatto configurato.
+La 1.0.0-beta.4 apre l'editor in una finestra nativa GTK 3 + WebKitGTK 4.1/4.0 su Linux (`libgtk-3.so.0` con `libwebkit2gtk-4.1.so.0` o `libwebkit2gtk-4.0.so.37`); GTK 4 + WebKitGTK 6.0 (`libgtk-4.so.1` con `libwebkitgtk-6.0.so.4`) viene usato solo quando lo stack GTK 3 manca ed è disponibile uno strumento di conferma chiusura `zenity`/`kdialog`/`xmessage`, altrimenti ricade sul browser. Windows continua a usare il browser. La finestra nativa macOS, i binari Universal 2 e il pacchetto restano invariati rispetto alla beta 3, ma le modifiche condivise di `app.js` per eliminazione capitoli, bozze della sinossi e link dell'anteprima valgono su tutti i sistemi. La finestra nativa Linux è stata provata solo sotto Xvfb con GTK 3 + WebKitGTK 4.1, non su un desktop reale, sul ripiego GTK 4 né nei pacchetti distribuiti: conserva backup e una copia separata del libro. Vedi lo [stato della finestra desktop](docs/desktop-window.md). La generazione PDF richiede ancora un renderer adatto configurato.
 
 > **Avviso sicurezza macOS (Gatekeeper / "Sposta nel Cestino"):**  
 > PubCraft è un progetto open source indipendente e gratuito con firma *ad-hoc*. Non disponendo di un certificato a pagamento Apple Developer ($99/anno) né di notarizzazione, al primo avvio macOS (in particolare su Sonoma e Sequoia) potrebbe bloccare l'applicazione mostrando l'avviso allarmante: *"PubCraft è danneggiato e non può essere aperto. Dovresti spostarlo nel Cestino."*  

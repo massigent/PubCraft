@@ -1,6 +1,6 @@
 # Linux and Windows desktop windows
 
-The **1.0.0-beta.4 candidate** enables the **Linux** native window for GUI
+The **1.0.0-beta.4 release** enables the **Linux** native window for GUI
 builds that use the `webview` tag (`make all` on Linux does). Windows opens the
 editor in the browser: the native **Windows** window remains disabled and uses
 the browser with a warning. The macOS native window, launcher, package and
@@ -10,8 +10,7 @@ chapter deletion clears stale drafts and confirms removing a missing chapter
 with open text, synopsis drafts survive failures/conflicts, and preview links
 use delegated clicks with `noopener`. Explicit server mode
 (`PUBCRAFTGUI_LISTEN`) and `PUBCRAFTGUI_NO_BROWSER=1` keep the
-browser/headless flow. The published 1.0.0-beta.3 remains browser-only on
-Linux and Windows.
+browser/headless flow. The earlier 1.0.0-beta.3 was browser-only on Linux and Windows.
 
 ## Linux backend
 

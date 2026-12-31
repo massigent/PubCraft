@@ -1,19 +1,27 @@
-# Release validation — 1.0.0-beta.4 (candidate; incomplete)
+# Release validation — 1.0.0-beta.4
 
-**Status: NOT validated and NOT published.** This is the preparation record for
-the release branch. CI, tag, packages, checksums and publication are still
-pending. Beta.3 remains the latest published release until all gates pass.
+Published as tag `v1.0.0-beta.4` (marked latest) from commit `4e1bd4e` on `main`.
+Beta software, not the final 1.0.0.
 
 ## Source and version
 
-- Candidate version: `1.0.0-beta.4`; installer build number: `12`.
-- Branch: `release/1.0.0-beta.4`, created from `finestra-nativa` commit
-  `a7f6ba0` ("Allow native window to start at /watch instead of rejecting it"),
-  plus the review fixes committed after `b72ec1d` on this branch, including the
-  Windows project-guard URL-path fix (`path.Clean`) and the restored Windows
-  Go test step.
-- Final release commit, tag `v1.0.0-beta.4`, CI run IDs, package provenance and
-  SHA-256 checksums: pending. Nothing was pushed or published in this pass.
+- Version: `1.0.0-beta.4`; installer build number: `12`.
+- Release commit and tag: `v1.0.0-beta.4` = `4e1bd4e0ceb93345275fa52b4fed699e4d89f5ae`.
+- The release branch started from `finestra-nativa` commit `a7f6ba0` plus the
+  review fixes, including the Windows project-guard URL-path fix (`path.Clean`)
+  and the restored Windows Go test step.
+
+## Publication facts
+
+- Release CI (`Release builds`) run `53008466710`: 6/6 jobs green on commit
+  `4e1bd4e`.
+- `main` CI run `53012954440`: green.
+- The release has 11 assets; the remote SHA-256 digests match the local files.
+- Public download of the Fedora RPM asset was verified.
+- `tests/check_packages.py` passed on the Linux `tar.gz`, the macOS `tar.gz`
+  and the Windows `zip`.
+- The GUI binaries for Linux and Windows report `vcs.revision=4e1bd4e` and
+  `vcs.modified=false`.
 
 ## Local checks actually run
 
@@ -87,7 +95,7 @@ not expect a window or an instance lock. POSIX-shell-only Go test fixtures were
 marked to skip on Windows, and `TestServeApplicationWithoutWindow` exercises
 both browser and "native requested" paths without requiring a window.
 
-### Go tests on Windows (restored in this pass, not yet run on Windows)
+### Go tests on Windows (restored during preparation)
 
 The step `go -C src/pubcraftgui test -tags webview -count=1 ./...` (added on
 this branch; `origin/main` never ran Go tests in the Windows job) was removed
@@ -142,34 +150,22 @@ A new regression test, `TestProjectGuardURLEndpointsUseSlashPaths`
 endpoint (including redundant-slash URL variants) and rejects stale origins.
 The Windows-specific `filepath.Clean` failure is not reproducible on Linux
 because the two cleaners behave identically for slashed paths there, so the
-local Linux run validates the fix's URL semantics and the test will exercise
-the Windows path when the Windows job runs.
+local Linux run validates the fix's URL semantics; the Windows job exercises
+the Windows path.
 
-Local verification for this pass: `make check` on Linux passed, and
+Local preparation verification: `make check` on Linux passed, and
 `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C src/pubcraftgui test -tags
 webview -c ...`, `... vet -tags webview ./...` and `... build -tags webview
-...` passed (compile only; tests were not executed on Windows in this pass).
+...` passed (compile only; tests were not executed locally on Windows).
 
-## Not yet executed / to do
+## Not verified
 
-- Push of `release/1.0.0-beta.4` and the `Release builds` workflow (Linux x64,
-  Fedora RPM, Windows x64, Universal 2 macOS build and native Intel/Apple
-  Silicon tests) — pending.
-- CI native-window job for the pushed branch — pending (the local Xvfb suite
-  above is not a physical-desktop or package test).
-- Real Linux desktop testing (physical X11 and Wayland), package install and
-  AppImage entry-point checks — not performed. The GTK 4 + WebKitGTK 6.0
-  fallback path was covered only by selection/availability unit tests and was
-  not executed natively.
-- Native Windows smoke, portable/installer checks and disposable silent install
-  — pending in CI; no runtime execution on Windows in this pass.
-- Universal macOS build, `make verify-macos-release`, native Intel/Apple Silicon
-  package tests and the manual Mac GUI checklist — pending; no macOS artifacts
-  exist yet.
-- EPUBCheck and manual installation tests — not run in this pass.
-- Release asset contents, signatures, sizes and SHA-256 digests — pending;
-  record them and freeze the download links only after all CI and native gates
-  succeed.
+- Physical Linux desktop (X11 or Wayland) — not tested; the Xvfb suite is not a
+  physical-desktop test.
+- GTK 4 + WebKitGTK 6.0 fallback path — covered only by selection/availability
+  tests, not executed natively.
+- Manual installation of the packages — not tested.
+- Physical Windows and macOS machines — not tested.
 
 ## Signing
 

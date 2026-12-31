@@ -1,6 +1,6 @@
 # PubCraft 1.0.0-beta.4 — native Linux app window
 
-**Status: beta release candidate, not the final 1.0.0.** Keep backups and keep a separate copy of your book. The download links below point to tag `v1.0.0-beta.4` and will work once the release is published. The previous release remains available as a fallback: [beta.3](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.3).
+**Status: beta release, not the final 1.0.0.** Keep backups and keep a separate copy of your book. The previous release remains available as a fallback: [beta.3](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.3).
 
 ## What's new since beta.3
 
@@ -28,7 +28,7 @@ These changes are in the shared `app.js` and therefore apply on macOS and Window
 - **Windows:** the native window remains disabled; Windows builds still open the editor in the browser. Cross-project protection (serialised project writes and rejection of requests from a stale or missing project) was ineffective on Windows through beta.3 because URL paths were cleaned with OS path rules; it is fixed in beta.4, and the Windows CI job runs the Go test suite again.
 - **macOS:** the native AppKit/WKWebView app window, Universal 2 binaries, macOS 13 minimum and macOS package are unchanged from beta.3; the shared `app.js` changes for chapter deletion, synopsis and preview links apply on macOS as well.
 
-Linux, Fedora, Windows and Universal macOS packages still require their normal CI build, package and test jobs for this release.
+Linux, Fedora, Windows and Universal macOS packages are built and tested in CI.
 
 ## Downloads
 
@@ -54,7 +54,7 @@ Linux, Fedora, Windows and Universal macOS packages still require their normal C
 
 # PubCraft 1.0.0-beta.4 — finestra nativa Linux
 
-**Stato: release candidata beta, non la 1.0.0 definitiva.** Conserva backup e tieni una copia separata del libro. I link di download qui sotto puntano al tag `v1.0.0-beta.4` e saranno attivi dopo la pubblicazione della release. La versione precedente resta disponibile come ripiego: [beta 3](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.3).
+**Stato: release beta, non la 1.0.0 definitiva.** Conserva backup e tieni una copia separata del libro. La versione precedente resta disponibile come ripiego: [beta 3](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.3).
 
 ## Novità dalla beta 3
 
@@ -82,7 +82,7 @@ Queste modifiche sono nel file condiviso `app.js` e valgono quindi anche su macO
 - **Windows:** la finestra nativa resta disabilitata; le build Windows continuano ad aprire l'editor nel browser. La protezione tra progetti (scritture di progetto serializzate e rifiuto di richieste da un progetto obsoleto o mancante) è stata inefficace su Windows fino alla beta 3, perché i percorsi URL venivano normalizzati con le regole del filesystem; è corretta nella beta 4 e il job CI Windows esegue di nuovo la suite di test Go.
 - **macOS:** la finestra nativa AppKit/WKWebView, i binari Universal 2, il minimo macOS 13 e il pacchetto macOS restano invariati rispetto alla beta 3; le modifiche condivise di `app.js` per eliminazione capitoli, sinossi e link dell'anteprima valgono anche su macOS.
 
-Per questa release restano necessari i normali job CI di compilazione, pacchettizzazione e test per Linux, Fedora, Windows e macOS Universal.
+I pacchetti Linux, Fedora, Windows e macOS Universal sono compilati e testati in CI.
 
 ## Download
 
