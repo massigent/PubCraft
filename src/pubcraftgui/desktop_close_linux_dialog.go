@@ -20,8 +20,9 @@ import (
 // dialog tools; without any tool the window stays open.
 
 type linuxCloseDialogRequest struct {
-	token int64
-	done  func(bool)
+	token  int64
+	dialog uintptr
+	done   func(bool)
 }
 
 var (
@@ -86,11 +87,15 @@ type linuxDialogFuncSet struct {
 }
 
 var (
-	linuxDialogOnce sync.Once
-	linuxDialogFns  linuxDialogFuncSet
+	linuxDialogOnce         sync.Once
+	linuxDialogFns          linuxDialogFuncSet
+	linuxDialogFuncsForTest func() *linuxDialogFuncSet
 )
 
 func linuxDialogFuncs() *linuxDialogFuncSet {
+	if linuxDialogFuncsForTest != nil {
+		return linuxDialogFuncsForTest()
+	}
 	linuxDialogOnce.Do(func() {
 		f := &linuxDialogFuncSet{}
 		for _, item := range []struct {
@@ -176,7 +181,7 @@ func defaultLinuxShowCloseConfirmation(token int64, parent uintptr, message stri
 	f.addButton(dialog, "Chiudi comunque", 102)
 	f.dialogDefault(dialog, -6)
 	data := linuxCloseDialogSeq.Add(1)
-	req := &linuxCloseDialogRequest{token: token, done: done}
+	req := &linuxCloseDialogRequest{token: token, dialog: dialog, done: done}
 	linuxCloseDialogMu.Lock()
 	linuxCloseDialogReqs[data] = req
 	linuxCloseDialogByTok[token] = data
@@ -240,9 +245,9 @@ func cancelLinuxClosePrompt(token int64) {
 	delete(linuxCloseDialogReqs, data)
 	delete(linuxCloseDialogByTok, token)
 	linuxCloseDialogMu.Unlock()
-	if req != nil && data != 0 {
+	if req != nil && req.dialog != 0 {
 		if f := linuxDialogFuncs(); f.err == nil && f.destroy != nil {
-			f.destroy(data)
+			f.destroy(req.dialog)
 		}
 	}
 }
