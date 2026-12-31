@@ -10,11 +10,14 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -565,75 +568,675 @@ func TestNativeDesktopAllowedLinksOpenBrowser(t *testing.T) {
 	}
 }
 
-func TestNativeDesktopCloseIsVetoed(t *testing.T) {
+const nativeCloseTestHTML = `<!doctype html><html><head><meta charset="utf-8"><title>synthetic</title>
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden}#editor{width:100%;height:100%;box-sizing:border-box;font-size:18px}</style></head><body>
+<textarea id="editor">initial draft</textarea>
+<script>
+window.__dirty = false;
+window.__frozen = false;
+window.__lastToken = 0;
+window.__cancelled = 0;
+window.__autosaveDelay = 250;
+window.__save = async function () {
+  try {
+    const body = document.getElementById('editor').value;
+    const res = await fetch('/api/save', { method: 'POST', body });
+    if (res.ok) window.__dirty = false;
+  } catch (_) {}
+};
+document.getElementById('editor').addEventListener('input', function () {
+  window.__dirty = true;
+  const delay = Number(window.__autosaveDelay);
+  if (delay >= 0) {
+    clearTimeout(window.__timer);
+    window.__timer = setTimeout(window.__save, delay);
+  }
+});
+window.__report = function (k) {
+  const e = document.getElementById('editor');
+  fetch('/report?k=' + encodeURIComponent(k) +
+    '&dirty=' + (window.__dirty ? '1' : '0') +
+    '&frozen=' + (window.__frozen ? '1' : '0') +
+    '&cancelled=' + window.__cancelled +
+    '&text=' + encodeURIComponent(e.value));
+};
+window.__pubcraftDesktopHasUnsavedChanges = function () { return !!window.__dirty; };
+window.__pubcraftDesktopBeginClose = function (token) {
+  window.__frozen = true;
+  window.__lastToken = token;
+  fetch('/event?type=begin&token=' + token +
+    '&dirty=' + (window.__dirty ? '1' : '0') +
+    '&text=' + encodeURIComponent(document.getElementById('editor').value));
+  return JSON.stringify({ token: token, clean: !window.__dirty, reasons: window.__dirty ? ['draft'] : [] });
+};
+window.__pubcraftDesktopCancelClose = function (token) {
+  if (token !== window.__lastToken) {
+    fetch('/event?type=stale&token=' + token);
+    return false;
+  }
+  window.__frozen = false;
+  window.__cancelled++;
+  fetch('/event?type=cancel&token=' + token +
+    '&text=' + encodeURIComponent(document.getElementById('editor').value));
+  return true;
+};
+fetch('/report?k=ready');
+</script></body></html>`
+
+type nativeCloseHarness struct {
+	origin    string
+	savePath  string
+	server    *http.Server
+	listener  net.Listener
+	reports   chan url.Values
+	events    chan url.Values
+	mu        sync.Mutex
+	saveFail  atomic.Bool
+	saveDelay atomic.Int64
+	saveCount atomic.Int32
+}
+
+func startNativeCloseHarness(t *testing.T) *nativeCloseHarness {
+	t.Helper()
+	h := &nativeCloseHarness{
+		savePath: filepath.Join(t.TempDir(), "saved-chapter.txt"),
+		reports:  make(chan url.Values, 64),
+		events:   make(chan url.Values, 64),
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, nativeCloseTestHTML)
+	})
+	mux.HandleFunc("/api/save", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method", http.StatusMethodNotAllowed)
+			return
+		}
+		data, _ := io.ReadAll(r.Body)
+		if d := h.saveDelay.Load(); d > 0 {
+			time.Sleep(time.Duration(d) * time.Millisecond)
+		}
+		h.saveCount.Add(1)
+		if h.saveFail.Load() {
+			http.Error(w, "synthetic save failure", http.StatusInternalServerError)
+			return
+		}
+		h.mu.Lock()
+		err := os.WriteFile(h.savePath, data, 0o600)
+		h.mu.Unlock()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	})
+	mux.HandleFunc("/report", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case h.reports <- r.URL.Query():
+		default:
+		}
+		_, _ = io.WriteString(w, "ok")
+	})
+	mux.HandleFunc("/event", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case h.events <- r.URL.Query():
+		default:
+		}
+		_, _ = io.WriteString(w, "ok")
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.listener = ln
+	h.origin = "http://" + ln.Addr().String()
+	h.server = &http.Server{Handler: mux}
+	go func() { _ = h.server.Serve(ln) }()
+	t.Cleanup(func() { _ = h.server.Close() })
+	return h
+}
+
+func (h *nativeCloseHarness) waitReport(t *testing.T, key string, timeout time.Duration) url.Values {
+	t.Helper()
+	deadline := time.After(timeout)
+	for {
+		select {
+		case q := <-h.reports:
+			if q.Get("k") == key {
+				return q
+			}
+		case <-deadline:
+			t.Fatalf("report %q timed out", key)
+		}
+	}
+}
+
+func (h *nativeCloseHarness) waitEvent(t *testing.T, typ string, timeout time.Duration) url.Values {
+	t.Helper()
+	deadline := time.After(timeout)
+	for {
+		select {
+		case q := <-h.events:
+			if q.Get("type") == typ {
+				return q
+			}
+		case <-deadline:
+			t.Fatalf("event %q timed out", typ)
+		}
+	}
+}
+
+func (h *nativeCloseHarness) savedText() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	data, _ := os.ReadFile(h.savePath)
+	return string(data)
+}
+
+func (h *nativeCloseHarness) waitSavedContains(t *testing.T, want string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if strings.Contains(h.savedText(), want) {
+			return
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	t.Fatalf("saved text %q did not contain %q", h.savedText(), want)
+}
+
+func nativeFindWindow(t *testing.T) string {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		out, _ := exec.Command("xdotool", "search", "--onlyvisible", "--name", "^PubCraft$").Output()
+		fields := strings.Fields(string(out))
+		if len(fields) > 0 {
+			return fields[len(fields)-1]
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("native window not found by xdotool")
+	return ""
+}
+
+func nativeCloseButtonClick(t *testing.T, wid string) error {
+	t.Helper()
+	if err := exec.Command("xdotool", "windowactivate", "--sync", wid).Run(); err != nil {
+		return err
+	}
+	out, err := exec.Command("xwininfo", "-id", wid).Output()
+	if err != nil {
+		return err
+	}
+	var x, y, width, height int
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		var label string
+		var value int
+		switch {
+		case strings.HasPrefix(line, "Absolute upper-left X:"):
+			label = "x"
+			_, _ = fmt.Sscanf(line, "Absolute upper-left X: %d", &value)
+			x = value
+		case strings.HasPrefix(line, "Absolute upper-left Y:"):
+			label = "y"
+			_, _ = fmt.Sscanf(line, "Absolute upper-left Y: %d", &value)
+			y = value
+		case strings.HasPrefix(line, "Width:"):
+			label = "w"
+			_, _ = fmt.Sscanf(line, "Width: %d", &value)
+			width = value
+		case strings.HasPrefix(line, "Height:"):
+			label = "h"
+			_, _ = fmt.Sscanf(line, "Height: %d", &value)
+			height = value
+		}
+		_ = label
+	}
+	if width == 0 || height == 0 {
+		return fmt.Errorf("invalid window geometry %q", string(out))
+	}
+	right, top := 2, 19
+	if extOut, extErr := exec.Command("xprop", "-id", wid, "_NET_FRAME_EXTENTS").Output(); extErr == nil {
+		line := string(extOut)
+		if idx := strings.Index(line, "="); idx >= 0 {
+			var l, r, tp, b int
+			nums := strings.NewReplacer(",", " ", "=", " ").Replace(line[idx+1:])
+			if n, _ := fmt.Sscanf(nums, "%d %d %d %d", &l, &r, &tp, &b); n == 4 {
+				right, top = r, tp
+			}
+		}
+	}
+	// Click the close button of the Openbox title bar (rightmost, NLIMC layout).
+	cx := x + width + right - 12
+	cy := y - top + top/2
+	if top <= 0 {
+		cx, cy = x+width-12, y+8
+	}
+	return exec.Command("xdotool", "mousemove", strconv.Itoa(cx), strconv.Itoa(cy), "click", "1").Run()
+}
+func nativeTypeInEditor(w glaze.WebView, wid, text string) error {
+	if err := exec.Command("xdotool", "windowactivate", "--sync", wid).Run(); err != nil {
+		return err
+	}
+	if err := exec.Command("xdotool", "mousemove", "--window", wid, "180", "180", "click", "1").Run(); err != nil {
+		return err
+	}
+	time.Sleep(250 * time.Millisecond)
+	return exec.Command("xdotool", "type", "--delay", "40", text).Run()
+}
+
+func nativeReport(w glaze.WebView, key string) {
+	w.Dispatch(func() {
+		w.Eval(fmt.Sprintf("window.__report(%q)", key))
+	})
+}
+
+func TestNativeDesktopCloseRequiresCleanSnapshot(t *testing.T) {
 	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
 		t.Skip("requires an isolated display and WebKitGTK runtime")
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	h := startNativeCloseHarness(t)
+	w, requestClose, cleanup, err := newLinuxDesktopWindow(h.origin+"/", nil)
 	if err != nil {
-		t.Fatal(err)
-	}
-	ready := make(chan struct{}, 1)
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/ready" {
-			select {
-			case ready <- struct{}{}:
-			default:
-			}
-			_, _ = io.WriteString(w, "ok")
-			return
-		}
-		_, _ = io.WriteString(w, `<!doctype html><title>synthetic</title><script>fetch('/ready');</script><p>editor</p>`)
-	})}
-	url := "http://" + listener.Addr().String() + "/"
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- server.Serve(listener) }()
-	w, requestClose, cleanup, err := newLinuxDesktopWindow(url, nil)
-	if err != nil {
-		_ = server.Close()
-		<-serverDone
 		t.Fatalf("create app-configured native window: %v", err)
 	}
 	defer func() {
 		cleanup()
 		w.Destroy()
+		time.Sleep(250 * time.Millisecond)
 	}()
 	runDone := make(chan struct{})
 	interaction := make(chan error, 1)
 	go func() {
 		select {
-		case <-ready:
+		case <-h.reports:
 		case <-time.After(10 * time.Second):
 			interaction <- nativeSmokeTimeout{}
 			w.Terminate()
 			return
 		}
+		// Dirty draft: close request must veto, unfreeze and preserve text.
+		w.Dispatch(func() { w.Eval(`document.getElementById('editor').value = 'draft kept'; window.__dirty = true;`) })
 		requestClose()
+		begin := h.waitEvent(t, "begin", 3*time.Second)
+		if begin.Get("dirty") != "1" || begin.Get("text") != "draft kept" {
+			interaction <- fmt.Errorf("dirty snapshot = %v", begin)
+			w.Terminate()
+			return
+		}
+		cancel := h.waitEvent(t, "cancel", 3*time.Second)
+		if cancel.Get("text") != "draft kept" {
+			interaction <- fmt.Errorf("cancel lost text: %v", cancel)
+			w.Terminate()
+			return
+		}
 		select {
 		case <-runDone:
 			interaction <- nativeSmokeClosedUnexpectedly{}
 			return
-		case <-time.After(600 * time.Millisecond):
+		case <-time.After(300 * time.Millisecond):
 		}
+		// Clean state: the next request closes the window.
+		w.Dispatch(func() { w.Eval(`window.__dirty = false;`) })
 		requestClose()
+		if got := h.waitEvent(t, "begin", 3*time.Second); got.Get("dirty") != "0" {
+			interaction <- fmt.Errorf("clean snapshot = %v", got)
+			w.Terminate()
+			return
+		}
 		select {
 		case <-runDone:
-			interaction <- nativeSmokeClosedUnexpectedly{}
-			return
-		case <-time.After(400 * time.Millisecond):
+			interaction <- nil
+		case <-time.After(5 * time.Second):
+			interaction <- nativeSmokeTimeout{}
+			w.Terminate()
 		}
-		interaction <- nil
-		w.Terminate()
 	}()
-	w.Navigate(url)
+	w.Navigate(h.origin + "/")
 	w.Run()
 	close(runDone)
-	_ = server.Close()
-	if err := <-serverDone; err != nil && err != http.ErrServerClosed {
-		t.Errorf("HTTP server returned %v", err)
+	if err := <-interaction; err != nil {
+		t.Fatal(err)
 	}
+}
+
+func TestNativeDesktopCloseXButtonDuringTypingWithDelayedSave(t *testing.T) {
+	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
+		t.Skip("requires an isolated display, WebKitGTK, a window manager and xdotool")
+	}
+	if _, err := exec.LookPath("xdotool"); err != nil {
+		t.Skip("xdotool is not installed")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	h := startNativeCloseHarness(t)
+	w, _, cleanup, err := newLinuxDesktopWindow(h.origin+"/", nil)
+	if err != nil {
+		t.Fatalf("create app-configured native window: %v", err)
+	}
+	defer func() {
+		cleanup()
+		w.Destroy()
+		time.Sleep(250 * time.Millisecond)
+	}()
+	runDone := make(chan struct{})
+	interaction := make(chan error, 1)
+	go func() {
+		if q := h.waitReport(t, "ready", 10*time.Second); q == nil {
+			interaction <- nativeSmokeTimeout{}
+			w.Terminate()
+			return
+		}
+		time.Sleep(400 * time.Millisecond)
+		w.Dispatch(func() { w.Eval(`window.__autosaveDelay = 1500;`) })
+		wid := nativeFindWindow(t)
+		if err := nativeTypeInEditor(w, wid, "typed text"); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		if err := nativeCloseButtonClick(t, wid); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		begin := h.waitEvent(t, "begin", 3*time.Second)
+		if begin.Get("dirty") != "1" || !strings.Contains(begin.Get("text"), "typed text") {
+			interaction <- fmt.Errorf("X click snapshot = %v", begin)
+			w.Terminate()
+			return
+		}
+		if cancel := h.waitEvent(t, "cancel", 3*time.Second); !strings.Contains(cancel.Get("text"), "typed text") {
+			interaction <- fmt.Errorf("X click cancel lost text: %v", cancel)
+			w.Terminate()
+			return
+		}
+		select {
+		case <-runDone:
+			interaction <- nativeSmokeClosedUnexpectedly{}
+			return
+		case <-time.After(300 * time.Millisecond):
+		}
+		nativeReport(w, "after-x")
+		report := h.waitReport(t, "after-x", 3*time.Second)
+		if !strings.Contains(report.Get("text"), "typed text") || report.Get("frozen") != "0" {
+			interaction <- fmt.Errorf("after cancel state = %v", report)
+			w.Terminate()
+			return
+		}
+		h.waitSavedContains(t, "typed text", 6*time.Second)
+		// Wait for the page's save response to mark the draft clean.
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			nativeReport(w, "after-save")
+			q := h.waitReport(t, "after-save", time.Second)
+			if q.Get("dirty") == "0" {
+				break
+			}
+			if time.Now().After(deadline) {
+				interaction <- fmt.Errorf("page did not become clean after save: %v", q)
+				w.Terminate()
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if err := exec.Command("xdotool", "windowactivate", "--sync", wid).Run(); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		if err := exec.Command("xdotool", "key", "alt+F4").Run(); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		if begin := h.waitEvent(t, "begin", 3*time.Second); begin.Get("dirty") != "0" {
+			interaction <- fmt.Errorf("Alt+F4 clean snapshot = %v", begin)
+			w.Terminate()
+			return
+		}
+		select {
+		case <-runDone:
+			interaction <- nil
+		case <-time.After(5 * time.Second):
+			interaction <- nativeSmokeTimeout{}
+			w.Terminate()
+		}
+	}()
+	w.Navigate(h.origin + "/")
+	w.Run()
+	close(runDone)
+	if err := <-interaction; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.savedText(), "typed text") {
+		t.Fatalf("clean close did not persist text on disk: %q", h.savedText())
+	}
+}
+
+func TestNativeDesktopCloseAltF4FailedSaveKeepsDraft(t *testing.T) {
+	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
+		t.Skip("requires an isolated display, WebKitGTK, a window manager and xdotool")
+	}
+	if _, err := exec.LookPath("xdotool"); err != nil {
+		t.Skip("xdotool is not installed")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	h := startNativeCloseHarness(t)
+	h.saveFail.Store(true)
+	w, _, cleanup, err := newLinuxDesktopWindow(h.origin+"/", nil)
+	if err != nil {
+		t.Fatalf("create app-configured native window: %v", err)
+	}
+	defer func() {
+		cleanup()
+		w.Destroy()
+		time.Sleep(250 * time.Millisecond)
+	}()
+	runDone := make(chan struct{})
+	interaction := make(chan error, 1)
+	go func() {
+		if q := h.waitReport(t, "ready", 10*time.Second); q == nil {
+			interaction <- nativeSmokeTimeout{}
+			w.Terminate()
+			return
+		}
+		time.Sleep(400 * time.Millisecond)
+		w.Dispatch(func() { w.Eval(`window.__autosaveDelay = 80;`) })
+		wid := nativeFindWindow(t)
+		if err := nativeTypeInEditor(w, wid, "important failure draft"); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		deadline := time.Now().Add(4 * time.Second)
+		for h.saveCount.Load() == 0 && time.Now().Before(deadline) {
+			time.Sleep(30 * time.Millisecond)
+		}
+		if h.saveCount.Load() == 0 {
+			interaction <- fmt.Errorf("failed autosave was not attempted")
+			w.Terminate()
+			return
+		}
+		time.Sleep(120 * time.Millisecond)
+		if err := exec.Command("xdotool", "windowactivate", "--sync", wid).Run(); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		if err := exec.Command("xdotool", "key", "alt+F4").Run(); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		begin := h.waitEvent(t, "begin", 3*time.Second)
+		if begin.Get("dirty") != "1" || !strings.Contains(begin.Get("text"), "important failure draft") {
+			interaction <- fmt.Errorf("failed-save snapshot = %v", begin)
+			w.Terminate()
+			return
+		}
+		cancel := h.waitEvent(t, "cancel", 3*time.Second)
+		if !strings.Contains(cancel.Get("text"), "important failure draft") {
+			interaction <- fmt.Errorf("failed-save cancel lost text: %v", cancel)
+			w.Terminate()
+			return
+		}
+		select {
+		case <-runDone:
+			interaction <- nativeSmokeClosedUnexpectedly{}
+			return
+		case <-time.After(250 * time.Millisecond):
+		}
+		if h.savedText() != "" {
+			interaction <- fmt.Errorf("failed save wrote disk: %q", h.savedText())
+			w.Terminate()
+			return
+		}
+		nativeReport(w, "after-failed")
+		report := h.waitReport(t, "after-failed", 3*time.Second)
+		if !strings.Contains(report.Get("text"), "important failure draft") || report.Get("dirty") != "1" {
+			interaction <- fmt.Errorf("draft lost after failed save: %v", report)
+			w.Terminate()
+			return
+		}
+		// Retry succeeds, then Alt+F4 closes cleanly and text is on disk.
+		h.saveFail.Store(false)
+		w.Dispatch(func() { w.Eval(`window.__dirty = false; window.__save();`) })
+		h.waitSavedContains(t, "important failure draft", 4*time.Second)
+		time.Sleep(150 * time.Millisecond)
+		if err := exec.Command("xdotool", "windowactivate", "--sync", wid).Run(); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		if err := exec.Command("xdotool", "key", "alt+F4").Run(); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		if got := h.waitEvent(t, "begin", 3*time.Second); got.Get("dirty") != "0" {
+			interaction <- fmt.Errorf("clean retry snapshot = %v", got)
+			w.Terminate()
+			return
+		}
+		select {
+		case <-runDone:
+			interaction <- nil
+		case <-time.After(5 * time.Second):
+			interaction <- nativeSmokeTimeout{}
+			w.Terminate()
+		}
+	}()
+	w.Navigate(h.origin + "/")
+	w.Run()
+	close(runDone)
+	if err := <-interaction; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.savedText(), "important failure draft") {
+		t.Fatalf("retry did not persist text on disk: %q", h.savedText())
+	}
+}
+
+func TestNativeDesktopCloseSignalUsesSameCleanProtocol(t *testing.T) {
+	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
+		t.Skip("requires an isolated display and WebKitGTK runtime")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	h := startNativeCloseHarness(t)
+	w, requestClose, cleanup, err := newLinuxDesktopWindow(h.origin+"/", nil)
+	if err != nil {
+		t.Fatalf("create app-configured native window: %v", err)
+	}
+	defer func() {
+		cleanup()
+		w.Destroy()
+		time.Sleep(250 * time.Millisecond)
+	}()
+	setNativeDesktopCloseRequest(requestClose)
+	defer setNativeDesktopCloseRequest(nil)
+	sigCh := make(chan os.Signal, 4)
+	signal.Notify(sigCh, syscall.SIGTERM, os.Interrupt)
+	defer signal.Stop(sigCh)
+	stopSignals := make(chan struct{})
+	defer close(stopSignals)
+	go func() {
+		for {
+			select {
+			case <-sigCh:
+				// Mirrors main.go: a handled signal goes through the same
+				// asynchronous native close protocol before anything exits.
+				requestNativeDesktopClose()
+			case <-stopSignals:
+				return
+			}
+		}
+	}()
+	runDone := make(chan struct{})
+	interaction := make(chan error, 1)
+	go func() {
+		if q := h.waitReport(t, "ready", 10*time.Second); q == nil {
+			interaction <- nativeSmokeTimeout{}
+			w.Terminate()
+			return
+		}
+		w.Dispatch(func() { w.Eval(`document.getElementById('editor').value = 'signal draft'; window.__dirty = true;`) })
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		begin := h.waitEvent(t, "begin", 3*time.Second)
+		if begin.Get("dirty") != "1" || begin.Get("text") != "signal draft" {
+			interaction <- fmt.Errorf("signal dirty snapshot = %v", begin)
+			w.Terminate()
+			return
+		}
+		if cancel := h.waitEvent(t, "cancel", 3*time.Second); cancel.Get("text") != "signal draft" {
+			interaction <- fmt.Errorf("signal cancel lost text: %v", cancel)
+			w.Terminate()
+			return
+		}
+		select {
+		case <-runDone:
+			interaction <- nativeSmokeClosedUnexpectedly{}
+			return
+		case <-time.After(250 * time.Millisecond):
+		}
+		w.Dispatch(func() { w.Eval(`window.__dirty = false;`) })
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			interaction <- err
+			w.Terminate()
+			return
+		}
+		if got := h.waitEvent(t, "begin", 3*time.Second); got.Get("dirty") != "0" {
+			interaction <- fmt.Errorf("signal clean snapshot = %v", got)
+			w.Terminate()
+			return
+		}
+		select {
+		case <-runDone:
+			interaction <- nil
+		case <-time.After(5 * time.Second):
+			interaction <- nativeSmokeTimeout{}
+			w.Terminate()
+		}
+	}()
+	w.Navigate(h.origin + "/")
+	w.Run()
+	close(runDone)
 	if err := <-interaction; err != nil {
 		t.Fatal(err)
 	}

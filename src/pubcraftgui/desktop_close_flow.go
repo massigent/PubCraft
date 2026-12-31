@@ -11,19 +11,23 @@ const (
 )
 
 type desktopCloseFlowOptions struct {
-	query         func(token int64)
+	query      func(token int64)
+	unfreeze   func(token int64)
+	terminate  func()
+	onDecision func(confirmed bool)
+	// prompt and promptTimeout are retained only for source compatibility with
+	// the disabled Windows path. The first close protocol has no discard
+	// confirmation: any dirty, failed or stale snapshot stays open.
 	prompt        func(token int64)
-	terminate     func()
-	onDecision    func(confirmed bool)
 	queryTimeout  time.Duration
 	promptTimeout time.Duration
 }
 
 // desktopCloseFlow coordinates the asynchronous close check without ever
 // allowing an unconfirmed path to discard editor state. A native close request
-// is always declined at first; the page reports its live dirty state, and only
-// then is the window terminated (directly when clean, after confirmation when
-// dirty or when the page cannot answer).
+// is always declined at first; the page freezes input and actions, reports its
+// live state, and only a clean, current answer terminates the window. Dirty,
+// failed, stale or timed-out checks unfreeze the page and keep the editor open.
 type desktopCloseFlow struct {
 	mu            sync.Mutex
 	state         closeFlowState
@@ -32,7 +36,7 @@ type desktopCloseFlow struct {
 	queryTimeout  time.Duration
 	promptTimeout time.Duration
 	query         func(token int64)
-	prompt        func(token int64)
+	unfreeze      func(token int64)
 	terminate     func()
 	onDecision    func(confirmed bool)
 }
@@ -42,7 +46,6 @@ type closeFlowState uint8
 const (
 	closeFlowIdle closeFlowState = iota
 	closeFlowChecking
-	closeFlowPrompting
 	closeFlowDone
 )
 
@@ -59,15 +62,15 @@ func newDesktopCloseFlow(opts desktopCloseFlowOptions) *desktopCloseFlow {
 		queryTimeout:  queryTimeout,
 		promptTimeout: promptTimeout,
 		query:         opts.query,
-		prompt:        opts.prompt,
+		unfreeze:      opts.unfreeze,
 		terminate:     opts.terminate,
 		onDecision:    opts.onDecision,
 	}
 }
 
-// Requested is the synchronous OnCloseRequested hook. It always returns false:
-// the native window must stay alive until the asynchronous editor check (and
-// any required user confirmation) has completed.
+// Requested is the synchronous delete-event / close-request hook. It always
+// returns false: the native window must stay alive until the asynchronous
+// clean-state check has completed.
 func (f *desktopCloseFlow) Requested() bool {
 	f.mu.Lock()
 	if f.state != closeFlowIdle {
@@ -79,17 +82,18 @@ func (f *desktopCloseFlow) Requested() bool {
 	token := f.token
 	f.stopTimerLocked()
 	f.timer = time.AfterFunc(f.queryTimeout, func() { f.queryTimedOut(token) })
+	query := f.query
 	f.mu.Unlock()
-	if f.query != nil {
-		f.query(token)
+	if query != nil {
+		query(token)
 	} else {
-		f.queryTimedOut(token)
+		f.fail(token)
 	}
 	return false
 }
 
-// Report receives the live dirty state from the page. A clean answer closes
-// immediately; a dirty answer prompts first.
+// Report receives the frozen snapshot from the page. Only a clean answer for
+// the current request may terminate; a dirty answer unfreezes and stays open.
 func (f *desktopCloseFlow) Report(token int64, dirty bool) {
 	f.mu.Lock()
 	if f.state != closeFlowChecking || f.token != token {
@@ -98,79 +102,64 @@ func (f *desktopCloseFlow) Report(token int64, dirty bool) {
 	}
 	f.stopTimerLocked()
 	if dirty {
-		f.state = closeFlowPrompting
-		f.timer = time.AfterFunc(f.promptTimeout, func() { f.promptTimedOut(token) })
+		f.state = closeFlowIdle
+		unfreeze := f.unfreeze
+		decision := f.onDecision
 		f.mu.Unlock()
-		f.promptFor(token)
+		if unfreeze != nil {
+			unfreeze(token)
+		}
+		if decision != nil {
+			decision(false)
+		}
 		return
 	}
 	f.state = closeFlowDone
+	decision := f.onDecision
+	terminate := f.terminate
 	f.mu.Unlock()
-	f.finish()
+	if decision != nil {
+		decision(true)
+	}
+	if terminate != nil {
+		terminate()
+	}
+}
+
+// ReportError handles any evaluation, parse or script failure: never treat an
+// unknown page state as clean; unfreeze and keep the window open for a retry.
+func (f *desktopCloseFlow) ReportError(token int64) {
+	f.fail(token)
 }
 
 func (f *desktopCloseFlow) queryTimedOut(token int64) {
+	f.fail(token)
+}
+
+func (f *desktopCloseFlow) fail(token int64) {
 	f.mu.Lock()
 	if f.state != closeFlowChecking || f.token != token {
 		f.mu.Unlock()
 		return
 	}
-	f.state = closeFlowPrompting
-	f.stopTimerLocked()
-	f.timer = time.AfterFunc(f.promptTimeout, func() { f.promptTimedOut(token) })
-	f.mu.Unlock()
-	// Unknown state is never treated as clean: ask before closing.
-	f.promptFor(token)
-}
-
-func (f *desktopCloseFlow) promptFor(token int64) {
-	if f.prompt == nil {
-		f.Decision(token, false)
-		return
-	}
-	f.prompt(token)
-}
-
-func (f *desktopCloseFlow) promptTimedOut(token int64) {
-	f.mu.Lock()
-	if f.state != closeFlowPrompting || f.token != token {
-		f.mu.Unlock()
-		return
-	}
-	// The user never answered: keep the editor open and allow a later retry.
 	f.state = closeFlowIdle
 	f.stopTimerLocked()
+	unfreeze := f.unfreeze
+	decision := f.onDecision
 	f.mu.Unlock()
+	if unfreeze != nil {
+		unfreeze(token)
+	}
+	if decision != nil {
+		decision(false)
+	}
 }
 
-// Decision receives the user's answer from the native or in-page prompt.
+// Decision is retained for the disabled Windows bridge. The first close
+// protocol never offers a discard confirmation, so a decision can never close
+// the window on its own; it only releases the frozen page.
 func (f *desktopCloseFlow) Decision(token int64, confirmed bool) {
-	f.mu.Lock()
-	if f.state != closeFlowPrompting || f.token != token {
-		f.mu.Unlock()
-		return
-	}
-	f.stopTimerLocked()
-	if !confirmed {
-		f.state = closeFlowIdle
-		f.mu.Unlock()
-		if f.onDecision != nil {
-			f.onDecision(false)
-		}
-		return
-	}
-	f.state = closeFlowDone
-	f.mu.Unlock()
-	if f.onDecision != nil {
-		f.onDecision(true)
-	}
-	f.finish()
-}
-
-func (f *desktopCloseFlow) finish() {
-	if f.terminate != nil {
-		f.terminate()
-	}
+	f.fail(token)
 }
 
 func (f *desktopCloseFlow) stopTimerLocked() {

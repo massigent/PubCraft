@@ -25,8 +25,33 @@ func newLinuxDesktopWindow(appURL string, onCloseDecision func(bool)) (glaze.Web
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	_ = onCloseDecision // step one has no save-aware close decision; the close is vetoed
 	var w glaze.WebView
+	var closeHandler *linuxGTKCloseHandler
+	var flow *desktopCloseFlow
+	flow = newDesktopCloseFlow(desktopCloseFlowOptions{
+		query: func(token int64) {
+			w.Dispatch(func() {
+				if closeHandler == nil {
+					flow.ReportError(token)
+					return
+				}
+				closeHandler.beginClose(token, flow)
+			})
+		},
+		unfreeze: func(token int64) {
+			w.Dispatch(func() {
+				if closeHandler != nil {
+					closeHandler.cancelClose(token)
+				}
+			})
+		},
+		terminate: func() {
+			if w != nil {
+				w.Terminate()
+			}
+		},
+		onDecision: onCloseDecision,
+	})
 	w, err = glaze.NewWithOptions(glaze.Options{
 		NoBridge:        true,
 		HideUntilLoaded: true,
@@ -53,18 +78,17 @@ func newLinuxDesktopWindow(appURL string, onCloseDecision func(bool)) (glaze.Web
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	closeHandler, err := attachLinuxGTKCloseHandler(w)
+	w.SetTitle("PubCraft")
+	w.SetSize(1200, 800, glaze.HintNone)
+	closeHandler, err = attachLinuxGTKCloseHandler(w, flow)
 	if err != nil {
 		w.Destroy()
 		return nil, nil, nil, err
 	}
-	w.SetTitle("PubCraft")
-	w.SetSize(1200, 800, glaze.HintNone)
 	requestClose := func() { closeHandler.request(w) }
 	cleanup := func() { closeHandler.markAllowed() }
 	return w, requestClose, cleanup, nil
 }
-
 func serveApplication(server *http.Server, listener net.Listener, appURL string, launch, useNative bool, shutdown func()) error {
 	if !useNative || desktopNativeSafetyBlocked {
 		return serveBrowser(server, listener, appURL, launch)
