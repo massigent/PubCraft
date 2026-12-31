@@ -2,6 +2,17 @@
 
 PubCraft is pre-release software. Entries describe changes relative to the previous public tag, not a promise of distributor certification or perfect conversion of every manuscript.
 
+## [1.0.0-beta.4] — candidate, validation in progress
+
+### Added — native Linux editor window
+
+- The Linux GUI opens the editor in a native GTK 3 + WebKitGTK window instead of launching a browser window. Navigation is confined to the local editor origin; external links and publication-preview downloads use the system browser, and page-initiated WebKit downloads are cancelled.
+- The window waits for the editor ready signal and falls back to the browser on startup errors or missing display/GTK/WebKit runtime. Unsaved drafts require explicit close confirmation; a crashed renderer can still close.
+- Windows still opens the editor in the browser; macOS is unchanged from beta.3.
+- The Linux native window was tested under Xvfb only, not on a physical desktop or in distributed packages. Keep backups and a separate copy of the book. This candidate has not been validated or published yet; CI and manual checks are pending, and there are no beta.4 release downloads published yet.
+
+Full bilingual details: [beta.4 candidate notes](RELEASE_NOTES_1.0.0-beta.4.md).
+
 ## [1.0.0-beta.3]
 
 ### Added — native macOS editor window

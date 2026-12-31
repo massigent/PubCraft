@@ -1,12 +1,12 @@
 # Linux and Windows desktop windows
 
-The **published 1.0.0-beta.3** opens the editor in the browser on Linux and
-Windows. On this development branch the **Linux** native window is enabled for
-GUI builds that use the `webview` tag (`make all` on Linux does). The native
-**Windows** window remains disabled and uses the browser with a warning. The
-macOS launcher, CLI and MCP paths are unchanged. Explicit server mode
-(`PUBCRAFTGUI_LISTEN`) and `PUBCRAFTGUI_NO_BROWSER=1` keep the browser/headless
-flow.
+The **1.0.0-beta.4 candidate** enables the **Linux** native window for GUI
+builds that use the `webview` tag (`make all` on Linux does). Windows opens the
+editor in the browser: the native **Windows** window remains disabled and uses
+the browser with a warning. The macOS launcher, CLI and MCP paths are unchanged.
+Explicit server mode (`PUBCRAFTGUI_LISTEN`) and `PUBCRAFTGUI_NO_BROWSER=1` keep
+the browser/headless flow. The published 1.0.0-beta.3 remains browser-only on
+Linux and Windows.
 
 ## Linux backend
 
@@ -95,5 +95,4 @@ Not yet verified: the actual Linux desktop of a user (X11 and Wayland/GTK4
 variants), distributed Linux packages and AppImage entry point, real Windows
 WebView2 behaviour (including shutdown/logoff), and native macOS changes. Xvfb
 is not a desktop or package certification; the Windows installer still does not
-bundle the WebView2 Runtime, and the RPM CI container still uses unsupported
-Fedora 44.
+bundle the WebView2 Runtime.

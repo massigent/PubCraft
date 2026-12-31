@@ -11,23 +11,25 @@ PubCraft is a free, open-source writing and publishing tool with a local browser
 
 **Latest published release: 1.0.0-beta.3 — native macOS app window. Beta software, not a final release.**
 
-### Downloads (1.0.0-beta.3)
+**Candidate 1.0.0-beta.4 — native Linux app window.** [Release notes](RELEASE_NOTES_1.0.0-beta.4.md). The download links below use tag `v1.0.0-beta.4` and will work after the release is published; beta.3 remains the latest published download until validation completes.
+
+### Downloads (1.0.0-beta.4)
 
 | Platform | Downloads |
 | --- | --- |
-| **macOS Universal (Intel + Apple Silicon)** | **[PubCraft.app ZIP](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-macos-universal.app.zip)** · [DMG app](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3.dmg) · [PKG installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3.pkg) · [Portable tools](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-macos.tar.gz) |
-| Windows x64 | [Installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-Setup-1.0.0-beta.3.exe) · [Portable ZIP](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-windows-x64.zip) |
-| Linux x64 | [AppImage](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-x86_64.AppImage) · [Debian/Ubuntu](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-linux-amd64.deb) · [Fedora (.rpm)](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-fedora-x86_64.rpm) · [Portable archive](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/PubCraft-1.0.0-beta.3-linux-x64.tar.gz) |
+| **macOS Universal (Intel + Apple Silicon)** | **[PubCraft.app ZIP](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.4/PubCraft-1.0.0-beta.4-macos-universal.app.zip)** · [DMG app](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.4/PubCraft-1.0.0-beta.4.dmg) · [PKG installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.4/PubCraft-1.0.0-beta.4.pkg) · [Portable tools](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.4/PubCraft-1.0.0-beta.4-macos.tar.gz) |
+| Windows x64 | [Installer](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.4/PubCraft-Setup-1.0.0-beta.4.exe) · [Portable ZIP](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.4/PubCraft-1.0.0-beta.4-windows-x64.zip) |
+| Linux x64 | [AppImage](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.4/PubCraft-1.0.0-beta.4-x86_64.AppImage) · [Debian/Ubuntu](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.4/PubCraft-1.0.0-beta.4-linux-amd64.deb) · [Fedora (.rpm)](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.4/PubCraft-1.0.0-beta.4-fedora-x86_64.rpm) · [Portable archive](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.4/PubCraft-1.0.0-beta.4-linux-x64.tar.gz) |
 
-[Release notes and all files](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.3) · [SHA-256 checksums](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.3/checksums-sha256.txt) · [Italiano](README.it.md) · [Report a problem](https://github.com/massigent/PubCraft/issues/new?template=bug_report.md)
+[Release notes and all files](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.4) · [SHA-256 checksums](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.4/checksums-sha256.txt) · [Italiano](README.it.md) · [Report a problem](https://github.com/massigent/PubCraft/issues/new?template=bug_report.md)
 
-Previous release (fallback): [beta.2 downloads and notes](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.2).
+Previous release (fallback): [beta.3 downloads and notes](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.3).
 
-**Linux installation:** use the AppImage, the Debian/Ubuntu package or the portable archive. **Fedora (.rpm):** `sudo dnf install ./PubCraft-1.0.0-beta.3-fedora-x86_64.rpm`.
+**Linux installation:** use the AppImage, the Debian/Ubuntu package or the portable archive. **Fedora (.rpm):** `sudo dnf install ./PubCraft-1.0.0-beta.4-fedora-x86_64.rpm`.
 
 **Mac installation:** extract the app ZIP and drag `PubCraft.app` into Applications, or use the DMG as usual. **macOS 13 Ventura or newer; no Rosetta required.** The launcher, CLI, GUI and PDF helper all include both CPU architectures. Quit the old app before replacing it.
 
-The published beta.3 opens the editor in the browser on Linux and Windows. On this development branch the Linux build with the `webview` tag opens a native editor window; Windows still uses the browser. See [desktop window status](docs/desktop-window.md). The macOS launcher is unchanged. PDF generation still requires a suitable configured renderer.
+The 1.0.0-beta.4 candidate opens the editor in a native GTK 3 + WebKitGTK window on Linux; Windows still uses the browser and the macOS app window is unchanged. The Linux native window has been tested only under Xvfb, not on a real desktop or in distributed packages: keep backups and a separate copy of the book. See [desktop window status](docs/desktop-window.md). PDF generation still requires a suitable configured renderer.
 
 > **macOS Security Notice (Gatekeeper / "Move to Trash"):**  
 > PubCraft is a free open-source project with an ad-hoc code signature and is not enrolled in the paid Apple Developer Program ($99/year) or notarized by Apple. On first launch, macOS (especially Sonoma and Sequoia) may block the application with a false-alarm dialog: *"PubCraft is damaged and cannot be opened. You should move it to the Trash."*  
@@ -44,6 +46,8 @@ The app is ad-hoc signed, not Developer ID signed/notarized; PKG and Windows ins
 ![PubCraft editor and styled book preview](docs/media/pubcraft-editor.png)
 
 ## What's new?
+
+**Beta.4:** Linux builds open the editor in a native GTK 3 + WebKitGTK window with origin-confined navigation, browser-handled external links/downloads, ready-gated startup with browser fallback, and unsaved-draft close confirmation. Tested under Xvfb only, not yet on a physical Linux desktop or in distributed packages. Windows still uses the browser; macOS is unchanged.
 
 **Beta.3:** `PubCraft.app` opens the editor in a native AppKit/WKWebView window, with app menus, project opens routed to the resident editor, secondary windows, native download handling, and startup/close error messages. The GUI child process stops with the launcher. Universal 2 and macOS 13+ remain mandatory for every executable and package.
 
@@ -63,7 +67,7 @@ The app is ad-hoc signed, not Developer ID signed/notarized; PKG and Windows ins
 
 **Included from alpha.3:** Universal 2 Mac app and portable tools (Intel + Apple Silicon native, no Rosetta required, macOS 13+ minimum).
 
-See the [beta.3 notes](RELEASE_NOTES_1.0.0-beta.3.md), the [beta.2 notes](RELEASE_NOTES_1.0.0-beta.2.md), [beta.1 notes](RELEASE_NOTES_1.0.0-beta.1.md), [alpha.8 notes](RELEASE_NOTES_1.0.0-alpha.8.md), [alpha.7 notes](RELEASE_NOTES_1.0.0-alpha.7.md), [alpha.6 notes](RELEASE_NOTES_1.0.0-alpha.6.md), [alpha.5 notes](RELEASE_NOTES_1.0.0-alpha.5.md), [alpha.4 notes](RELEASE_NOTES_1.0.0-alpha.4.md), [alpha.3 notes](RELEASE_NOTES_1.0.0-alpha.3.md), [full alpha.2 changes](RELEASE_NOTES_1.0.0-alpha.2.md), [changelog](CHANGELOG.md), [alpha.8 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.8.md), the [alpha.7 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.7.md), the [alpha.6 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.6.md) and the [alpha.5 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.5.md).
+See the [beta.4 notes](RELEASE_NOTES_1.0.0-beta.4.md), the [beta.3 notes](RELEASE_NOTES_1.0.0-beta.3.md), the [beta.2 notes](RELEASE_NOTES_1.0.0-beta.2.md), [beta.1 notes](RELEASE_NOTES_1.0.0-beta.1.md), [alpha.8 notes](RELEASE_NOTES_1.0.0-alpha.8.md), [alpha.7 notes](RELEASE_NOTES_1.0.0-alpha.7.md), [alpha.6 notes](RELEASE_NOTES_1.0.0-alpha.6.md), [alpha.5 notes](RELEASE_NOTES_1.0.0-alpha.5.md), [alpha.4 notes](RELEASE_NOTES_1.0.0-alpha.4.md), [alpha.3 notes](RELEASE_NOTES_1.0.0-alpha.3.md), [full alpha.2 changes](RELEASE_NOTES_1.0.0-alpha.2.md), [changelog](CHANGELOG.md), [alpha.8 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.8.md), the [alpha.7 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.7.md), the [alpha.6 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.6.md) and the [alpha.5 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.5.md).
 
 ## Why PubCraft?
 
@@ -127,7 +131,7 @@ The browser UI is served by a local process, not a hosted service. Other manuscr
 
 ## Build and test
 
-Source minimum for this development branch: `make`, a C compiler, Go 1.27.1+ and Python. Release builds use the pinned `.go-version`; the Windows desktop backend remains disabled and the Linux native window is enabled in tagged Linux builds (see [status](docs/desktop-window.md)). The Linux GUI does not need GTK headers or `pkg-config` to compile; Linux builds target glibc 2.35 or newer. Universal Mac packaging needs macOS SDK/signing tools and Python 3.12+; Fedora RPM packaging requires `rpm-build` (built in the `fedora:44` CI container).
+Source minimum for this release: `make`, a C compiler, Go 1.27.1+ and Python. Release builds use the pinned `.go-version`; the Windows desktop backend remains disabled and the Linux native window is enabled in tagged Linux builds (see [status](docs/desktop-window.md)). The Linux GUI does not need GTK headers or `pkg-config` to compile; Linux builds target glibc 2.35 or newer. Universal Mac packaging needs macOS SDK/signing tools and Python 3.12+; Fedora RPM packaging requires `rpm-build` (built in the `fedora:44` CI container).
 
 ```sh
 make                       # native development tools, NOT a Mac release
