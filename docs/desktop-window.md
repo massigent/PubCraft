@@ -8,16 +8,17 @@ include the Linux or Windows native window.
 Do not re-enable this backend for user manuscripts or release it until all of
 these issues have been addressed and independently tested:
 
-- Navigation must be confined by the engine before untrusted documents can use
-  the native bridge. Filtering link clicks or checking JavaScript URLs is not
-  an origin or navigation policy. Vault `/images/` responses now have a CSP
+- Navigation must be confined by the engine and the Linux JS-to-Go bridge
+  removed. Filtering link clicks or checking JavaScript URLs is not an origin or
+  navigation policy. Vault `/images/` and print-view responses have a CSP
   sandbox and `nosniff`, but that is not a general bridge isolation solution.
 - Close protection must cover every unsaved draft, including the synopsis modal,
   prevent edits racing a clean snapshot, and provide a safe default action.
   Windows shutdown/logoff and callback lifetime also require investigation.
-- The Linux download target check is not atomic: upstream WebKit handling can
-  overwrite a file created between the check and the write. WebView2 handles
-  downloads differently. No non-overwrite guarantee is made.
+- Linux WebKit downloads are now cancelled, so no native export path exists.
+  Implement and test the approved browser export path before enabling the window.
+  Never restore the old `Lstat` destination check: upstream WebKit permits
+  overwrite and the check races a concurrent writer. Windows is separate.
 - Local `window.open` paths, window readiness and unresponsive-renderer fallback,
   and single-instance lock lifetime on browser fallback need correction.
 - Test the distributed Linux packages and AppImage entry point, the GTK close

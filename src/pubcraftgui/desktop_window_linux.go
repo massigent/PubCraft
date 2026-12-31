@@ -50,18 +50,9 @@ func newLinuxDesktopWindow(appURL string, onCloseDecision func(bool)) (glaze.Web
 				}()
 			}
 		},
-		OnDownload: func(name string) string {
-			path := desktopDownloadTarget(name)
-			if path == "" {
-				fmt.Fprintln(os.Stderr, "Avviso: cartella Download non disponibile; export annullato.")
-			}
-			return path
-		},
-		OnDownloadDone: func(_ string, err error) {
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Avviso: export non completato (nessun file esistente è stato sovrascritto): %v\n", err)
-			}
-		},
+		// No OnDownload: glaze cancels WebKit downloads rather than using its
+		// overwrite-enabled destination callback. A safe browser export path
+		// still has to be implemented before this backend can be enabled.
 	})
 	if err != nil {
 		return nil, nil, nil, err

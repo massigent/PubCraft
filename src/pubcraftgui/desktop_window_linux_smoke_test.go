@@ -264,7 +264,7 @@ fetch('/ready');
 	}
 }
 
-func TestNativeDesktopBridgeLinksAndDownloads(t *testing.T) {
+func TestNativeDesktopCancelsDownloads(t *testing.T) {
 	if os.Getenv("PUBCRAFT_NATIVE_SMOKE") != "1" {
 		t.Skip("requires an isolated display and WebKitGTK runtime")
 	}
@@ -298,6 +298,7 @@ func TestNativeDesktopBridgeLinksAndDownloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	ready := make(chan struct{}, 1)
+	downloadRequested := make(chan struct{}, 1)
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/ready":
@@ -307,6 +308,10 @@ func TestNativeDesktopBridgeLinksAndDownloads(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, "ok")
 		case "/book.epub":
+			select {
+			case downloadRequested <- struct{}{}:
+			default:
+			}
 			w.Header().Set("Content-Type", "application/epub+zip")
 			w.Header().Set("Content-Disposition", `attachment; filename="book.epub"`)
 			_, _ = io.WriteString(w, "synthetic epub bytes")
@@ -347,25 +352,23 @@ func TestNativeDesktopBridgeLinksAndDownloads(t *testing.T) {
 		w.Dispatch(func() {
 			w.Eval(`document.getElementById('ext').click(); document.getElementById('dl').click();`)
 		})
-		deadline := time.Now().Add(8 * time.Second)
-		saved := filepath.Join(downloads, "book (1).epub")
-		for time.Now().Before(deadline) {
-			opened, _ := os.ReadFile(openMarker)
-			data, err := os.ReadFile(saved)
-			if string(opened) == "https://example.invalid/reference\n" && err == nil && string(data) == "synthetic epub bytes" {
-				existing, err := os.ReadFile(filepath.Join(downloads, "book.epub"))
-				if err != nil || string(existing) != "existing synthetic file" {
-					interaction <- nativeSmokeUnexpectedDownload{}
-					w.Terminate()
-					return
-				}
-				w.Terminate()
-				interaction <- nil
-				return
-			}
-			time.Sleep(50 * time.Millisecond)
+		select {
+		case <-downloadRequested:
+		case <-time.After(10 * time.Second):
+			interaction <- nativeSmokeTimeout{}
+			w.Terminate()
+			return
 		}
-		interaction <- nativeSmokeTimeout{}
+		// Give WebKit time to complete an incorrectly accepted download.
+		time.Sleep(2 * time.Second)
+		opened, _ := os.ReadFile(openMarker)
+		existing, err := os.ReadFile(filepath.Join(downloads, "book.epub"))
+		entries, dirErr := os.ReadDir(downloads)
+		if string(opened) != "https://example.invalid/reference\n" || err != nil || string(existing) != "existing synthetic file" || dirErr != nil || len(entries) != 1 {
+			interaction <- nativeSmokeUnexpectedDownload{}
+		} else {
+			interaction <- nil
+		}
 		w.Terminate()
 	}()
 	w.Navigate(url)
@@ -393,5 +396,5 @@ func (nativeSmokeClosedUnexpectedly) Error() string {
 type nativeSmokeUnexpectedDownload struct{}
 
 func (nativeSmokeUnexpectedDownload) Error() string {
-	return "linked external browser call or non-overwriting download failed"
+	return "external link failed or WebKit download was not cancelled safely"
 }
