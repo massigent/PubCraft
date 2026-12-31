@@ -10,7 +10,7 @@ import (
 )
 
 // La matrice attesa è la specifica editoriale: la tabella TOC_POLICY in
-// src/pubcraft.c deve produrre esattamente questo, senza cambiare i TOC reali.
+// src/cli/03-model.inc deve produrre esattamente questo, senza cambiare i TOC reali.
 var tocPolicyFixture = filepath.Join("..", "..", "tests", "fixtures", "toc_policy")
 
 // Titoli delle sezioni incluse nell'indice, per formato.

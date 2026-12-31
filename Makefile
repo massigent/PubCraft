@@ -11,6 +11,7 @@ CFLAGS ?= -std=c11 -Wall -Wextra -O2
 PREFIX ?= /usr/local
 BIN := build/pubcraft
 SRC := src/pubcraft.c
+CLI_FRAGMENTS := $(wildcard src/cli/*.inc)
 GUI := build/pubcraftgui
 HOST_OS := $(shell uname -s)
 GUI_TAGS :=
@@ -41,7 +42,7 @@ check-release-version:
 macos-universal: check-release-version
 	python3 scripts/build_macos_universal.py --min-version $(MACOS_MIN_VERSION)
 
-$(BIN): $(SRC) src/chapter_unicode_letters.h
+$(BIN): $(SRC) src/chapter_unicode_letters.h $(CLI_FRAGMENTS)
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ $<
 
@@ -111,7 +112,7 @@ verify-macos-release:
 
 # Test interni del C (politica degli indici): include pubcraft.c con main
 # rinominato, nessun comando pubblico aggiuntivo.
-$(CHECKCORE): tests/check_core.c $(SRC) src/chapter_unicode_letters.h
+$(CHECKCORE): tests/check_core.c $(SRC) src/chapter_unicode_letters.h $(CLI_FRAGMENTS)
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ $<
 
@@ -139,17 +140,17 @@ linux-arm64:
 # Native Linux/Windows packaging is also automated in release-build.yml.
 # Linux requires dpkg-deb and checksum-verified APPIMAGETOOL/APPIMAGE_RUNTIME.
 pkg-linux: linux-amd64
-	@test -f build/pubcraft-linux-amd64 && ! test $(SRC) -nt build/pubcraft-linux-amd64 || { echo 'Rebuild the native Linux C binary first.'; exit 1; }
+	@test -f build/pubcraft-linux-amd64 && python3 scripts/c_sources.py build/pubcraft-linux-amd64 || { echo 'Rebuild the native Linux C binary first.'; exit 1; }
 	python3 scripts/package_release.py linux
 appimage: pkg-linux
 
 pkg-fedora: $(BIN) $(GUI)
-	@test -f $(BIN) && ! test $(SRC) -nt $(BIN) || { echo 'Rebuild the native C binary first.'; exit 1; }
+	@test -f $(BIN) && python3 scripts/c_sources.py $(BIN) || { echo 'Rebuild the native C binary first.'; exit 1; }
 	@test -f $(GUI) || { echo 'Rebuild the native GUI binary first.'; exit 1; }
 	python3 scripts/package_release.py fedora
 
 pkg-windows:
-	@test -f build/pubcraft-windows-amd64.exe && ! test $(SRC) -nt build/pubcraft-windows-amd64.exe || { echo 'Rebuild the native Windows C binary first.'; exit 1; }
+	@test -f build/pubcraft-windows-amd64.exe && python3 scripts/c_sources.py build/pubcraft-windows-amd64.exe || { echo 'Rebuild the native Windows C binary first.'; exit 1; }
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go -C src/pubcraftgui build -tags webview -trimpath -ldflags '-H=windowsgui' -o ../../build/pubcraftgui-windows-amd64.exe .
 	python3 scripts/package_release.py windows
 

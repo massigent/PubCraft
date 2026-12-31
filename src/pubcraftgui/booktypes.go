@@ -11,7 +11,7 @@ import (
 )
 
 // Vocabolario dei tipi editoriali di sezione. Deve restare identico a
-// src/pubcraft.c (type_is_known / type_is_copyright): una modifica qui va
+// src/cli/03-model.inc (type_is_known / type_is_copyright): una modifica qui va
 // fatta anche lì, altrimenti la GUI e la CLI classificano diversamente gli
 // stessi capitoli.
 //

@@ -11,6 +11,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
+import c_sources
 from macos_arch import require_universal
 
 VERSION = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
@@ -66,11 +67,11 @@ def verify_rpm(path):
         if hashlib.sha256(files[packaged]).digest() != hashlib.sha256(binary.read_bytes()).digest():
             raise ValueError('Binario non aggiornato nell\'RPM: /' + packaged)
         if source == 'pubcraft':
-            sources = [ROOT / 'src/pubcraft.c']
+            sources = c_sources.c_sources(ROOT)
         else:
             sources = list((ROOT / 'src/pubcraftgui').glob('*.go')) + list(
                 (ROOT / 'src/pubcraftgui/web').rglob('*'))
-        if any(p.is_file() and p.stat().st_mtime > binary.stat().st_mtime for p in sources):
+        if any(p.is_file() and p.stat().st_mtime_ns > binary.stat().st_mtime_ns for p in sources):
             raise ValueError('Ricompilare il binario dai sorgenti attuali: ' + source)
     for font in (ROOT / 'fonts').iterdir():
         if font.is_file() and files.get('usr/share/pubcraft/fonts/' + font.name) != font.read_bytes():
@@ -116,10 +117,10 @@ def verify(path):
         if hashlib.sha256(files.get(packaged, b'')).digest() != hashlib.sha256(binary.read_bytes()).digest():
             raise ValueError('Binario non aggiornato nel pacchetto: ' + packaged)
         if source == PACKAGES[path.name][0]:
-            sources = [ROOT/'src/pubcraft.c']
+            sources = c_sources.c_sources(ROOT)
         else:
             sources = list((ROOT/'src/pubcraftgui').glob('*.go')) + list((ROOT/'src/pubcraftgui/web').rglob('*'))
-        if any(p.is_file() and p.stat().st_mtime > binary.stat().st_mtime for p in sources):
+        if any(p.is_file() and p.stat().st_mtime_ns > binary.stat().st_mtime_ns for p in sources):
             raise ValueError('Ricompilare il binario dai sorgenti attuali: ' + source)
     for font in (ROOT/'fonts').iterdir():
         if font.is_file() and files.get('fonts/' + font.name) != font.read_bytes():

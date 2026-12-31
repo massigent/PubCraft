@@ -125,7 +125,8 @@ Font resources are installed beside the CLI or under `share/pubcraft/fonts`.
 `PUBCRAFT_FONTS_DIR` can override that lookup for custom deployments.
 
 Linux/Windows require current **C binaries**, not just cross-compiled Go GUIs.
-Packaging refuses a C binary older than `src/pubcraft.c`; build it using the target
+Packaging refuses a C binary older than `src/pubcraft.c`, any `src/cli/*.inc`
+fragment or `src/chapter_unicode_letters.h` (`scripts/c_sources.py`); build it using the target
 toolchain (Linux compiler or MinGW), then run the corresponding `make pkg-*` target.
 Native release jobs in `.github/workflows/release-build.yml` build and test the
 Linux/Windows packages. Linux packaging uses `scripts/package_release.py linux`
@@ -186,7 +187,7 @@ of KDP compliance. Keep independent PDF/rendering checks in release validation.
 
 ### TOC policy: what is (and is not) verified
 
-`TOC_POLICY` in `src/pubcraft.c` is the single source for which section types enter
+`TOC_POLICY` in `src/cli/03-model.inc` is the single source for which section types enter
 the table of contents, per format. Coverage is deliberately declared:
 
 - **print, EPUB nav and `toc.ncx`** — verified end-to-end by `TestTocPolicyMatrix`,

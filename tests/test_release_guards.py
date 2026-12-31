@@ -3,17 +3,24 @@ from pathlib import Path
 from contextlib import redirect_stdout
 import io
 import json
+import os
 import plistlib
+import re
+import shutil
 import subprocess
 import struct
 import sys
 import tempfile
 import unittest
+import zipfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import c_sources
+import check_packages
+import package_release
 from macos_arch import architectures, require_universal
 from check_macos_universal import check_bundle, deployment_versions, smoke_launcher
 from check_release_version import validate
@@ -278,6 +285,251 @@ class MacLauncherGuards(unittest.TestCase):
             with patch('check_macos_universal.subprocess.Popen', Process):
                 with self.assertRaisesRegex(RuntimeError, 'exited early'):
                     smoke_launcher(Path(tmp) / 'PubCraft.app', 'arm64', 'arm64', Path(tmp))
+
+
+class CSourceFreshnessGuards(unittest.TestCase):
+    BASE = 1_700_000_000
+    BINARIES = {
+        "linux": "build/pubcraft-linux-amd64",
+        "windows": "build/pubcraft-windows-amd64.exe",
+        "fedora": "build/pubcraft",
+    }
+
+    def set_mtime(self, path, offset=0):
+        timestamp = self.BASE + offset
+        os.utime(path, (timestamp, timestamp))
+
+    def fixture(self, root):
+        files = {
+            "src/pubcraft.c": (
+                '#include "cli/01-first.inc"\n'
+                '#include "cli/02-second.inc"\n'),
+            "src/cli/01-first.inc": "/* primo frammento */\n",
+            "src/cli/02-second.inc": "/* secondo frammento */\n",
+            "src/chapter_unicode_letters.h": "/* header */\n",
+        }
+        for name, data in files.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(data, encoding="utf-8")
+            self.set_mtime(path)
+        return root
+
+    def binary(self, root, relative="build/pubcraft", offset=100):
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"synthetic binary")
+        self.set_mtime(path, offset)
+        return path
+
+    def copy_script(self, root):
+        source = Path(__file__).resolve().parents[1] / "scripts/c_sources.py"
+        target = root / "scripts/c_sources.py"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        return target
+
+    def test_cli_script_rejects_newer_fragment_and_accepts_fresh_binary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.fixture(Path(tmp))
+            binary = self.binary(root)
+            script = self.copy_script(root)
+            fresh = subprocess.run(
+                [sys.executable, str(script), str(binary)],
+                cwd=root, capture_output=True, text=True)
+            self.assertEqual(fresh.returncode, 0, fresh.stderr)
+            self.set_mtime(root / "src/cli/02-second.inc", 200)
+            stale = subprocess.run(
+                [sys.executable, str(script), str(binary)],
+                cwd=root, capture_output=True, text=True)
+            self.assertNotEqual(stale.returncode, 0)
+            self.assertIn("02-second.inc", stale.stderr)
+
+    def test_missing_and_non_included_fragments_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.fixture(Path(tmp))
+            binary = self.binary(root)
+            listed = c_sources.c_sources(root)
+            self.assertIn(root / "src/cli/02-second.inc", listed)
+            self.assertEqual(len(listed), len(set(listed)))
+            (root / "src/cli/02-second.inc").unlink()
+            with self.assertRaisesRegex(ValueError, "02-second.inc"):
+                c_sources.check_binary(binary, root)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.fixture(Path(tmp))
+            binary = self.binary(root)
+            orphan = root / "src/cli/03-orfano.inc"
+            orphan.write_text("/* non incluso */\n", encoding="utf-8")
+            self.set_mtime(orphan)
+            with self.assertRaisesRegex(ValueError, "03-orfano.inc"):
+                c_sources.check_binary(binary, root)
+
+    def packaging_mocks(self, root, platform):
+        stack = [
+            patch.object(package_release, "ROOT", root),
+            patch.object(package_release, "BUILD", root / "build"),
+            patch.object(package_release, "linux_packages"),
+            patch.object(package_release, "fedora_packages"),
+            patch.object(package_release, "portable"),
+            patch.object(package_release, "run"),
+            patch.object(sys, "argv", ["package_release.py", platform]),
+        ]
+        return stack
+
+    def test_packaging_rejects_newer_fragment_in_all_modes(self):
+        for platform, relative in self.BINARIES.items():
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as tmp:
+                root = self.fixture(Path(tmp))
+                self.binary(root, relative)
+                self.set_mtime(root / "src/cli/02-second.inc", 200)
+                patches = self.packaging_mocks(root, platform)
+                entered = []
+                try:
+                    for p in patches:
+                        entered.append(p.start())
+                    with self.assertRaises(SystemExit):
+                        package_release.main()
+                finally:
+                    for p in reversed(patches):
+                        p.stop()
+                linux_pkg, fedora_pkg, portable_pkg, run_mock = entered[2:6]
+                self.assertFalse(linux_pkg.called)
+                self.assertFalse(fedora_pkg.called)
+                self.assertFalse(portable_pkg.called)
+                self.assertFalse(run_mock.called)
+
+    def test_packaging_accepts_fresh_binary_in_all_modes(self):
+        for platform, relative in self.BINARIES.items():
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as tmp:
+                root = self.fixture(Path(tmp))
+                self.binary(root, relative)
+                patches = self.packaging_mocks(root, platform)
+                entered = []
+                try:
+                    for p in patches:
+                        entered.append(p.start())
+                    package_release.main()
+                finally:
+                    for p in reversed(patches):
+                        p.stop()
+                linux_pkg, fedora_pkg, portable_pkg, run_mock = entered[2:6]
+                if platform == "linux":
+                    self.assertEqual(linux_pkg.call_count, 1)
+                elif platform == "fedora":
+                    self.assertEqual(fedora_pkg.call_count, 1)
+                else:
+                    self.assertEqual(portable_pkg.call_count, 1)
+                    self.assertEqual(run_mock.call_count, 1)
+
+    def package_fixture(self, root):
+        self.fixture(root)
+        (root / "fonts").mkdir(exist_ok=True)
+        gui_source = root / "src/pubcraftgui/main.go"
+        gui_source.parent.mkdir(parents=True, exist_ok=True)
+        gui_source.write_text("package main\n", encoding="utf-8")
+        self.set_mtime(gui_source)
+        (root / "src/pubcraftgui/web").mkdir(parents=True, exist_ok=True)
+        c_binary = self.binary(root, "build/pubcraft-windows-amd64.exe")
+        gui_binary = self.binary(root, "build/pubcraftgui-windows-amd64.exe")
+        archive = root / "synthetic-windows-x64.zip"
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("pubcraft.exe", c_binary.read_bytes())
+            z.writestr("pubcraftgui.exe", gui_binary.read_bytes())
+        packages = {
+            archive.name: (
+                "pubcraft-windows-amd64.exe",
+                "pubcraftgui-windows-amd64.exe"),
+        }
+        return archive, packages
+
+    def verify_package(self, root, archive, packages):
+        with patch.object(check_packages, "ROOT", root), \
+             patch.object(check_packages, "PACKAGES", packages), \
+             redirect_stdout(io.StringIO()):
+            check_packages.verify(archive)
+
+    def test_package_check_rejects_newer_fragment_and_accepts_fresh_binary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive, packages = self.package_fixture(root)
+            self.verify_package(root, archive, packages)
+            self.set_mtime(root / "src/cli/02-second.inc", 200)
+            with self.assertRaisesRegex(ValueError, "Ricompilare"):
+                self.verify_package(root, archive, packages)
+
+    def test_package_check_rejects_missing_and_non_included_fragment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive, packages = self.package_fixture(root)
+            (root / "src/cli/02-second.inc").unlink()
+            with self.assertRaisesRegex(ValueError, "02-second.inc"):
+                self.verify_package(root, archive, packages)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive, packages = self.package_fixture(root)
+            orphan = root / "src/cli/03-orfano.inc"
+            orphan.write_text("/* non incluso */\n", encoding="utf-8")
+            self.set_mtime(orphan)
+            with self.assertRaisesRegex(ValueError, "03-orfano.inc"):
+                self.verify_package(root, archive, packages)
+
+    def makefile_fixture(self, root):
+        repo = Path(__file__).resolve().parents[1]
+        self.fixture(root)
+        self.copy_script(root)
+        shutil.copyfile(repo / "Makefile", root / "Makefile")
+        (root / "VERSION").write_text("1.0.0\n", encoding="utf-8")
+        (root / "BUILD_NUMBER").write_text("1\n", encoding="utf-8")
+        for directory in ("src/pubcraftgui/web", "fonts", "third-party-licenses",
+                          "third_party/glaze", "tests"):
+            (root / directory).mkdir(parents=True, exist_ok=True)
+        return repo
+
+    def test_makefile_packaging_targets_use_c_sources_and_fragments(self):
+        repo = Path(__file__).resolve().parents[1]
+        makefile = (repo / "Makefile").read_text(encoding="utf-8")
+        self.assertIsNotNone(re.search(
+            r"^\$\(BIN\): \$\(SRC\) .*\$\(CLI_FRAGMENTS\)",
+            makefile, re.MULTILINE))
+        self.assertIsNotNone(re.search(
+            r"^\$\(CHECKCORE\): tests/check_core\.c \$\(SRC\) .*\$\(CLI_FRAGMENTS\)",
+            makefile, re.MULTILINE))
+        for target in ("pkg-linux", "pkg-fedora", "pkg-windows"):
+            block = re.search(
+                rf"^{target}:.*?(?=^[^\t\s]|\Z)", makefile,
+                re.MULTILINE | re.DOTALL)
+            self.assertIsNotNone(block, target)
+            self.assertIn("python3 scripts/c_sources.py", block.group(0), target)
+            self.assertNotIn(" -nt ", block.group(0), target)
+
+    def test_make_pkg_windows_rejects_stale_fragment_without_build(self):
+        if shutil.which("make") is None:
+            self.skipTest("make non disponibile")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.makefile_fixture(root)
+            self.binary(root, "build/pubcraft-windows-amd64.exe")
+            self.set_mtime(root / "src/cli/02-second.inc", 200)
+            result = subprocess.run(
+                ["make", "-f", "Makefile", "pkg-windows"], cwd=root,
+                capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            output = result.stdout + result.stderr
+            self.assertIn("Rebuild the native Windows C binary first.", output)
+            self.assertIn("02-second.inc", output)
+
+    def test_make_pkg_windows_reports_missing_binary(self):
+        if shutil.which("make") is None:
+            self.skipTest("make non disponibile")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.makefile_fixture(root)
+            result = subprocess.run(
+                ["make", "-f", "Makefile", "pkg-windows"], cwd=root,
+                capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            output = result.stdout + result.stderr
+            self.assertIn("Rebuild the native Windows C binary first.", output)
 
 
 class VersionGuards(unittest.TestCase):

@@ -9,7 +9,7 @@ import (
 	"unicode"
 )
 
-// Il vocabolario di booktypes.go deve restare allineato a src/pubcraft.c
+// Il vocabolario di booktypes.go deve restare allineato a src/cli/03-model.inc
 // (type_is_known / type_is_copyright): questa tabella è il contratto condiviso.
 func TestChapterTypeInferenceSharedCases(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "tests", "fixtures", "chapter_type_inference.tsv"))

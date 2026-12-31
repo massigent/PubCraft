@@ -12,7 +12,7 @@ import (
 )
 
 // yamlBool interpreta i booleani di `toc:` con la stessa semantica della CLI
-// (yaml_bool_parse in pubcraft.c): true/false, yes/no, on/off, 1/0 senza
+// (yaml_bool_parse in src/cli/03-model.inc): true/false, yes/no, on/off, 1/0 senza
 // distinzione di maiuscole. Un valore assente, vuoto, `~` o `null` significa
 // "non impostato" (set=false): resta il default. Qualsiasi altro valore è un
 // errore esplicito in entrambe le implementazioni.
@@ -187,7 +187,7 @@ func decodeBookYAML(data []byte) (*Book, error) {
 				return nil, fmt.Errorf("pages non valido: %w", err)
 			}
 		case "bleed":
-			// Stessa semantica della CLI (yaml_bool_parse in pubcraft.c):
+			// Stessa semantica della CLI (yaml_bool_parse in src/cli/03-model.inc):
 			// true/false, yes/no, on/off, 1/0; vuoto, ~ o null = default
 			// false; qualsiasi altro valore e' un errore esplicito.
 			var bv any
@@ -221,7 +221,7 @@ func decodeBookYAML(data []byte) (*Book, error) {
 				return nil, fmt.Errorf("chapterstart non valido (%q): atteso right oppure any", value)
 			}
 		case "runningheads":
-			// Stessa semantica della CLI (yaml_bool_parse in pubcraft.c):
+			// Stessa semantica della CLI (yaml_bool_parse in src/cli/03-model.inc):
 			// true/false, yes/no, on/off, 1/0; vuoto, ~ o null = default
 			// false; qualsiasi altro valore e' un errore esplicito.
 			var bv any

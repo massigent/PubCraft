@@ -308,7 +308,7 @@ type fontResolution struct {
 	Unknown string   // non vuoto ⇒ identità non determinabile (fail-closed)
 }
 
-// fontCandidateDirs riproduce l'ordine di src/pubcraft.c:2088-2107.
+// fontCandidateDirs riproduce l'ordine di copy_fonts in src/cli/07-assets.inc.
 // Le directory 6 e 7 sono relative alla CWD del processo, come nel C.
 func fontCandidateDirs(vDir, toolPath string) []string {
 	var dirs []string

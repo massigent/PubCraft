@@ -202,7 +202,7 @@ func expectedPrintGeometry(htmlPath, trim string, bleed bool) (printGeometry, er
 }
 
 // expectedGeometryFromTrim riproduce la formula usata dal writer di stampa
-// (src/pubcraft.c): l'abbondanza aggiunge 0.125 in in larghezza e 0.25 in in
+// (src/cli/10-print.inc): l'abbondanza aggiunge 0.125 in in larghezza e 0.25 in in
 // altezza al formato di trim.
 func expectedGeometryFromTrim(trim string, bleed bool) (printGeometry, error) {
 	m := trimSizeRe.FindStringSubmatch(strings.TrimSpace(trim))

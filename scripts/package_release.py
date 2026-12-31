@@ -15,10 +15,27 @@ import tarfile
 import tempfile
 import zipfile
 
+from c_sources import check_binary
+
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 BUILD = ROOT / "build"
 IGNORE = shutil.ignore_patterns("._*", ".DS_Store", "__pycache__")
+C_BINARIES = {
+    "linux": "pubcraft-linux-amd64",
+    "windows": "pubcraft-windows-amd64.exe",
+    "fedora": "pubcraft",
+}
+
+
+def require_fresh_c_binary(platform):
+    """Fail before creating packages if the C binary is stale or missing."""
+    binary = BUILD / C_BINARIES[platform]
+    try:
+        check_binary(binary, ROOT)
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"ERROR: {error}") from error
+    return binary
 
 
 def run(*args, **kwargs):
@@ -217,6 +234,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("platform", choices=("linux", "windows", "fedora"))
     args = parser.parse_args()
+    require_fresh_c_binary(args.platform)
     BUILD.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="pubcraft-package-") as d:
         tmp = Path(d)
