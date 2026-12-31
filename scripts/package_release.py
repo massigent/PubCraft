@@ -115,7 +115,7 @@ def require_rpmbuild():
     if shutil.which("rpmbuild") is None:
         raise SystemExit(
             "ERROR: rpmbuild not found. The Fedora RPM package must be built on "
-            "Fedora with rpm-build installed (the CI job uses the fedora:41 "
+            "Fedora with rpm-build installed (the CI job uses the fedora:44 "
             "container). No fallback packaging is attempted."
         )
 

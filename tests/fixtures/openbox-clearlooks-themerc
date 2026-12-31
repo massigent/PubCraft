@@ -1,0 +1,27 @@
+!! Minimal deterministic Openbox theme for isolated Xvfb/CI runs.
+!! Matches the window geometry assumptions of the native smoke tests.
+window.active.title.bg: flat solid
+window.active.title.bg.color: #414141
+window.inactive.title.bg: flat solid
+window.inactive.title.bg.color: #DEE0D8
+window.label.text.justify: center
+window.active.label.bg: parentrelative
+window.inactive.label.bg: parentrelative
+window.active.label.text.color: #f8f8f8
+window.inactive.label.text.color: #747474
+window.*.button.*.bg: parentrelative
+window.active.button.*.image.color: #e0e0e0
+window.inactive.button.*.image.color: #747474
+border.width: 1
+padding.width: 2
+window.handle.width: 0
+window.active.client.color: #181818
+window.inactive.client.color: #CACAB6
+window.client.padding.width: 1
+window.client.padding.height: 1
+menu.items.bg: flat solid
+menu.items.bg.color: #303030
+menu.items.text.color: #b8b8b8
+menu.title.bg: flat solid
+menu.title.bg.color: #303030
+menu.title.text.color: white

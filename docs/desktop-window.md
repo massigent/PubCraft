@@ -41,8 +41,9 @@ Before that ready signal, a window-creation error, initial navigation failure
 or an unresponsive/mute renderer (10-second ready timeout) destroys the hidden
 window and falls back to the system browser on the same HTTP server. The
 per-user instance lock and `instance.json` descriptor stay held for as long as
-the fallback server runs; a second launch sees the lock, prints the
-already-running warning and exits without starting another server or browser.
+the fallback server runs; a second launch sees the lock, reads the active
+instance descriptor and reopens that existing URL in the browser, without
+starting another server or replacing the descriptor.
 
 After the ready signal, failures do not trigger an automatic browser fallback,
 window close or page reload. A native close request (title-bar button, Alt+F4,
@@ -84,7 +85,8 @@ cross-vet, and synthetic Xvfb/WebKitGTK runs for: page load; origin/navigation
 and popup confinement; external-link policy; download cancellation; close
 protocol (clean snapshot, delayed save, failed save, X button, Alt+F4, SIGTERM);
 real-editor delayed/failed save; startup failure fallback with lock/descriptor
-held and second launch refused; mute-renderer timeout fallback; ready-gated
+held and second launch reopening the existing URL in the browser; mute-renderer
+timeout fallback; dead-renderer close; timeout confirmation; ready-gated
 reveal and no reload/fallback/close after a later failure; and browser export of
 a known artifact with an existing same-name Downloads file left intact.
 
@@ -93,4 +95,4 @@ variants), distributed Linux packages and AppImage entry point, real Windows
 WebView2 behaviour (including shutdown/logoff), and native macOS changes. Xvfb
 is not a desktop or package certification; the Windows installer still does not
 bundle the WebView2 Runtime, and the RPM CI container still uses unsupported
-Fedora 41.
+Fedora 44.

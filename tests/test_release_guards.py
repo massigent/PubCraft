@@ -144,6 +144,32 @@ class LinuxStaticElfGuard(unittest.TestCase):
                 check_static(Path(tmp) / 'absent', 'amd64')
 
 
+class CIWorkflowGuards(unittest.TestCase):
+    def test_native_smoke_discovers_and_runs_real_tests(self):
+        root = Path(__file__).resolve().parents[1]
+        removed = (
+            'TestNativeDesktopCleanCloseSkipsConfirmation',
+            'TestNativeDesktopCloseConfirmation',
+            'TestNativeDesktopBridgeLinksAndDownloads',
+        )
+        for name in ('ci.yml', 'release-build.yml'):
+            text = (root / '.github/workflows' / name).read_text(encoding='utf-8')
+            for old in removed:
+                self.assertNotIn(old, text, f'{name} still references removed test {old}')
+            self.assertIn("go test -tags webview -list '^TestNative' .", text)
+            self.assertIn('if [ -z "$tests" ]', text)
+            self.assertIn('if [ "$ran" -eq 0 ]', text)
+            self.assertIn('tests/fixtures/openbox-clearlooks-themerc', text)
+
+    def test_fedora_container_is_supported_and_documented(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / '.github/workflows/release-build.yml').read_text(encoding='utf-8')
+        self.assertNotIn('image: fedora:41', workflow)
+        self.assertRegex(workflow, r'image: fedora:(4[2-9]|[5-9][0-9])\b')
+        for relative in ('README.md', 'README.it.md', 'docs/desktop-window.md', 'scripts/package_release.py'):
+            self.assertNotIn('fedora:41', (root / relative).read_text(encoding='utf-8'), relative)
+
+
 class ArchitectureGuards(unittest.TestCase):
     def test_universal_passes(self):
         self.assertEqual(require_universal(fat([0x01000007, 0x0100000C])), {"x86_64", "arm64"})

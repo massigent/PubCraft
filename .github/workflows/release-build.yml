@@ -33,7 +33,32 @@ jobs:
           go -C src/pubcraftgui test -tags webview -race -count=1 ./...
           go -C src/pubcraftgui vet ./...
           go -C src/pubcraftgui vet -tags webview ./...
-          PUBCRAFT_NATIVE_SMOKE=1 xvfb-run -a sh -c 'set -e; openbox >/dev/null 2>&1 & sleep 1; for test in TestNativeDesktopWindowLoads TestNativeDesktopCleanCloseSkipsConfirmation TestNativeDesktopCloseConfirmation TestNativeDesktopBridgeLinksAndDownloads; do go -C src/pubcraftgui test -tags webview -run "^${test}$" -count=1 .; done'
+          PUBCRAFT_NATIVE_SMOKE=1 xvfb-run -a sh <<'NATIVE_TESTS'
+          set -eu
+          native_home="${RUNNER_TEMP:-$HOME}/pubcraft-native-home"
+          mkdir -p "$native_home/.themes/Clearlooks/openbox-3"
+          cp tests/fixtures/openbox-clearlooks-themerc "$native_home/.themes/Clearlooks/openbox-3/themerc"
+          export HOME="$native_home"
+          openbox >/dev/null 2>&1 &
+          sleep 1
+          cd src/pubcraftgui
+          tests=$(go test -tags webview -list '^TestNative' . | awk '/^TestNative/ {print $1}')
+          if [ -z "$tests" ]; then
+            echo "No native tests discovered by go test -list ^TestNative" >&2
+            exit 1
+          fi
+          ran=0
+          for test in $tests; do
+            echo "== native test: $test"
+            go test -tags webview -run "^${test}$" -count=1 .
+            ran=$((ran + 1))
+          done
+          if [ "$ran" -eq 0 ]; then
+            echo "No native tests ran" >&2
+            exit 1
+          fi
+          echo "Native tests passed: $ran"
+          NATIVE_TESTS
           cp build/pubcraft build/pubcraft-linux-amd64
           cp build/pubcraftgui build/pubcraftgui-linux-amd64
           # Fail-closed portability guard BEFORE any smoke test or packaging:
@@ -227,7 +252,7 @@ jobs:
     name: Fedora x64 RPM build, install test and package
     runs-on: ubuntu-latest
     container:
-      image: fedora:41
+      image: fedora:44
     steps:
       - name: Install Fedora build prerequisites
         run: dnf -y install git ca-certificates rpm-build gcc make python3 zip unzip cpio gtk3 webkit2gtk4.1

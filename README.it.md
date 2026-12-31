@@ -127,7 +127,7 @@ Il browser viene servito da un processo locale, non da un servizio ospitato. Gli
 
 ## Compilazione e test
 
-Minimo sorgenti di questo ramo: `make`, compilatore C, Go 1.27.1+ e Python. Le release usano il Go fissato in `.go-version`; il backend desktop Windows resta disabilitato e la finestra nativa Linux è attiva nelle build Linux con tag (vedi [stato](docs/desktop-window.md)). La GUI Linux non richiede header GTK né `pkg-config` per la compilazione; le build Linux richiedono glibc 2.35 o superiore. Il packaging Universal richiede SDK/strumenti di firma macOS e Python 3.12+; il pacchetto Fedora RPM richiede `rpm-build` (costruito nel container CI `fedora:41`).
+Minimo sorgenti di questo ramo: `make`, compilatore C, Go 1.27.1+ e Python. Le release usano il Go fissato in `.go-version`; il backend desktop Windows resta disabilitato e la finestra nativa Linux è attiva nelle build Linux con tag (vedi [stato](docs/desktop-window.md)). La GUI Linux non richiede header GTK né `pkg-config` per la compilazione; le build Linux richiedono glibc 2.35 o superiore. Il packaging Universal richiede SDK/strumenti di firma macOS e Python 3.12+; il pacchetto Fedora RPM richiede `rpm-build` (costruito nel container CI `fedora:44`).
 
 ```sh
 make                       # sviluppo nativo, NON release Mac

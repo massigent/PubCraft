@@ -127,7 +127,7 @@ The browser UI is served by a local process, not a hosted service. Other manuscr
 
 ## Build and test
 
-Source minimum for this development branch: `make`, a C compiler, Go 1.27.1+ and Python. Release builds use the pinned `.go-version`; the Windows desktop backend remains disabled and the Linux native window is enabled in tagged Linux builds (see [status](docs/desktop-window.md)). The Linux GUI does not need GTK headers or `pkg-config` to compile; Linux builds target glibc 2.35 or newer. Universal Mac packaging needs macOS SDK/signing tools and Python 3.12+; Fedora RPM packaging requires `rpm-build` (built in the `fedora:41` CI container).
+Source minimum for this development branch: `make`, a C compiler, Go 1.27.1+ and Python. Release builds use the pinned `.go-version`; the Windows desktop backend remains disabled and the Linux native window is enabled in tagged Linux builds (see [status](docs/desktop-window.md)). The Linux GUI does not need GTK headers or `pkg-config` to compile; Linux builds target glibc 2.35 or newer. Universal Mac packaging needs macOS SDK/signing tools and Python 3.12+; Fedora RPM packaging requires `rpm-build` (built in the `fedora:44` CI container).
 
 ```sh
 make                       # native development tools, NOT a Mac release
