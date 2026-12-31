@@ -4912,7 +4912,8 @@ function desktopCloseBegin(token) {
   }
   desktopCloseFreezeToken = token;
   const reasons = desktopCloseReasons();
-  return JSON.stringify({ token, clean: reasons.length === 0, reasons });
+  const clientId = (typeof tabClientId !== "undefined" ? tabClientId : "");
+  return JSON.stringify({ token, clean: reasons.length === 0, reasons, clientId });
 }
 
 function desktopCloseCancel(token) {

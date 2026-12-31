@@ -4,6 +4,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -169,5 +170,30 @@ func testServeApplicationWithoutWindow(t *testing.T, requested bool) {
 	_ = server.Close()
 	if err := <-done; err != nil && err != http.ErrServerClosed {
 		t.Errorf("Serve returned %v, want nil or ErrServerClosed", err)
+	}
+}
+
+func TestNativeDesktopPresentEndpointUsesRegisteredHook(t *testing.T) {
+	called := 0
+	setNativeDesktopPresentRequest(func() { called++ })
+	t.Cleanup(func() { setNativeDesktopPresentRequest(nil) })
+
+	req := httptest.NewRequest(http.MethodPost, "/api/desktop-present", nil)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	apiDesktopPresent(w, req)
+	if w.Code != http.StatusNoContent || called != 1 {
+		t.Fatalf("POST /api/desktop-present = %d called=%d, want 204/1", w.Code, called)
+	}
+	get := httptest.NewRecorder()
+	apiDesktopPresent(get, httptest.NewRequest(http.MethodGet, "/api/desktop-present", nil))
+	if get.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /api/desktop-present = %d, want 405", get.Code)
+	}
+	setNativeDesktopPresentRequest(nil)
+	missing := httptest.NewRecorder()
+	apiDesktopPresent(missing, httptest.NewRequest(http.MethodPost, "/api/desktop-present", nil))
+	if missing.Code != http.StatusConflict {
+		t.Fatalf("POST without native hook = %d, want 409", missing.Code)
 	}
 }

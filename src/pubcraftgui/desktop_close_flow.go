@@ -27,9 +27,12 @@ type desktopCloseFlowOptions struct {
 	// prompt and promptDetail are alternative confirmation callbacks. The
 	// plain prompt is kept for compatibility; promptDetail receives why the
 	// close needs explicit confirmation.
-	prompt        func(token int64)
-	promptDetail  func(token int64, prompt desktopClosePrompt)
-	cancelPrompt  func(token int64)
+	prompt       func(token int64)
+	promptDetail func(token int64, prompt desktopClosePrompt)
+	cancelPrompt func(token int64)
+	// otherDrafts reports unsaved drafts held by other browser clients/tabs,
+	// excluding the native page's own client id from its snapshot.
+	otherDrafts   func(excludeClientID string) []string
 	queryTimeout  time.Duration
 	promptTimeout time.Duration
 }
@@ -54,6 +57,7 @@ type desktopCloseFlow struct {
 	prompt        func(token int64)
 	promptDetail  func(token int64, prompt desktopClosePrompt)
 	cancelPrompt  func(token int64)
+	otherDrafts   func(excludeClientID string) []string
 	terminate     func()
 	onDecision    func(confirmed bool)
 }
@@ -84,6 +88,7 @@ func newDesktopCloseFlow(opts desktopCloseFlowOptions) *desktopCloseFlow {
 		prompt:        opts.prompt,
 		promptDetail:  opts.promptDetail,
 		cancelPrompt:  opts.cancelPrompt,
+		otherDrafts:   opts.otherDrafts,
 		terminate:     opts.terminate,
 		onDecision:    opts.onDecision,
 	}
@@ -141,13 +146,32 @@ func (f *desktopCloseFlow) Report(token int64, dirty bool) {
 
 // ReportReasons is Report with the draft reasons shown in the confirmation.
 func (f *desktopCloseFlow) ReportReasons(token int64, dirty bool, reasons []string) {
+	f.ReportSnapshot(token, dirty, reasons, "")
+}
+
+// ReportSnapshot is ReportReasons with the page's own client id so drafts held
+// by other clients can be considered without counting the page itself.
+func (f *desktopCloseFlow) ReportSnapshot(token int64, dirty bool, reasons []string, clientID string) {
+	f.mu.Lock()
+	if f.state != closeFlowChecking || f.token != token {
+		f.mu.Unlock()
+		return
+	}
+	otherDrafts := f.otherDrafts
+	f.mu.Unlock()
+	var others []string
+	if otherDrafts != nil {
+		others = otherDrafts(clientID)
+	}
 	f.mu.Lock()
 	if f.state != closeFlowChecking || f.token != token {
 		f.mu.Unlock()
 		return
 	}
 	f.stopTimerLocked()
-	if dirty {
+	combined := append([]string(nil), reasons...)
+	combined = append(combined, others...)
+	if dirty || len(combined) > 0 {
 		f.state = closeFlowPrompting
 		f.timer = time.AfterFunc(f.promptTimeout, func() { f.promptTimedOut(token) })
 		unfreeze := f.unfreeze
@@ -155,7 +179,7 @@ func (f *desktopCloseFlow) ReportReasons(token int64, dirty bool, reasons []stri
 		if unfreeze != nil {
 			unfreeze(token)
 		}
-		f.ask(token, desktopClosePrompt{Reasons: append([]string(nil), reasons...)})
+		f.ask(token, desktopClosePrompt{Reasons: combined})
 		return
 	}
 	f.state = closeFlowDone

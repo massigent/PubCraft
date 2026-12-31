@@ -35,9 +35,10 @@ type linuxGTKCloseHandler struct {
 }
 
 type linuxCloseSnapshot struct {
-	Token   int64    `json:"token"`
-	Clean   bool     `json:"clean"`
-	Reasons []string `json:"reasons"`
+	Token    int64    `json:"token"`
+	Clean    bool     `json:"clean"`
+	Reasons  []string `json:"reasons"`
+	ClientID string   `json:"clientId"`
 }
 
 var (
@@ -282,7 +283,7 @@ func (h *linuxGTKCloseHandler) beginClose(token int64, flow *desktopCloseFlow) {
 			flow.ReportError(token)
 			return
 		}
-		flow.ReportReasons(token, !snap.Clean, snap.Reasons)
+		flow.ReportSnapshot(token, !snap.Clean, snap.Reasons, snap.ClientID)
 	})
 	if err != nil {
 		flow.ReportError(token)

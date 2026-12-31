@@ -52,6 +52,7 @@ function makeContext() {
     $: id => elements[id],
     currentFile: 'current.md',
     currentTitle: 'Chapter One',
+    tabClientId: 'tab_close_test',
     ta: { value: '' },
     state: { vault: '/synthetic', book: { title: 'Book One', chapters: [{ file: 'other.md', summary: 'old' }] } },
     t: key => key,
@@ -93,6 +94,7 @@ const parse = s => JSON.parse(s);
   assert.equal(result.token, 7);
   assert.equal(result.clean, true);
   assert.deepEqual(result.reasons, []);
+  assert.equal(result.clientId, 'tab_close_test', 'snapshot must carry own client id for other-client exclusion');
   assert.equal(vm.runInContext('desktopCloseFrozen', ctx), true);
   let prevented = false, stopped = false;
   const ev = { type: 'mousedown', cancelable: true, preventDefault() { prevented = true; }, stopImmediatePropagation() { stopped = true; } };

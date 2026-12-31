@@ -15,22 +15,40 @@ type GUIInstance struct {
 	Port      int    `json:"port"`
 	URL       string `json:"url"`
 	StartedAt string `json:"started_at"`
+	Vault     string `json:"vault,omitempty"`
+	// Mode is "native" while the Linux native window owns the instance and
+	// "browser" when the first launch fell back to the browser. A second launch
+	// presents the native window instead of opening another browser editor.
+	Mode string `json:"mode,omitempty"`
 }
+
+const (
+	instanceModeBrowser = "browser"
+	instanceModeNative  = "native"
+)
 
 func getInstanceDescriptorPath() string {
 	return filepath.Join(getPubCraftConfigDir(), "instance.json")
 }
 
 func writeInstanceDescriptor(port int, url string) error {
-	dir := getPubCraftConfigDir()
-	_ = os.MkdirAll(dir, 0700)
+	return writeInstanceDescriptorState(port, url, "", "")
+}
 
-	inst := GUIInstance{
+func writeInstanceDescriptorState(port int, url, vault, mode string) error {
+	return writeInstanceDescriptorValue(GUIInstance{
 		PID:       os.Getpid(),
 		Port:      port,
 		URL:       url,
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
-	}
+		Vault:     vault,
+		Mode:      mode,
+	})
+}
+
+func writeInstanceDescriptorValue(inst GUIInstance) error {
+	dir := getPubCraftConfigDir()
+	_ = os.MkdirAll(dir, 0700)
 
 	data, err := json.MarshalIndent(inst, "", "  ")
 	if err != nil {
@@ -50,6 +68,28 @@ func writeInstanceDescriptor(port int, url string) error {
 	}
 	_ = os.Chmod(targetPath, 0600)
 	return nil
+}
+
+// updateInstanceDescriptorMode updates only our own descriptor (matching PID).
+// It is called when the native window becomes ready or falls back to browser.
+func updateInstanceDescriptorMode(mode string) error {
+	targetPath := getInstanceDescriptorPath()
+	data, err := os.ReadFile(targetPath)
+	if err != nil {
+		return err
+	}
+	var inst GUIInstance
+	if err := json.Unmarshal(data, &inst); err != nil {
+		return err
+	}
+	if inst.PID != os.Getpid() {
+		return nil
+	}
+	if inst.Mode == mode {
+		return nil
+	}
+	inst.Mode = mode
+	return writeInstanceDescriptorValue(inst)
 }
 
 func removeInstanceDescriptor() {

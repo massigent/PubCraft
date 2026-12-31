@@ -6821,6 +6821,10 @@ var (
 )
 
 func getAnyClientDirty() (bool, string, string) {
+	return getAnyClientDirtyExcept("")
+}
+
+func getAnyClientDirtyExcept(excludeClientID string) (bool, string, string) {
 	clientDirtyMu.Lock()
 	defer clientDirtyMu.Unlock()
 	now := time.Now()
@@ -6829,7 +6833,10 @@ func getAnyClientDirty() (bool, string, string) {
 			delete(dirtyClients, id)
 		}
 	}
-	for _, st := range dirtyClients {
+	for id, st := range dirtyClients {
+		if id == excludeClientID {
+			continue
+		}
 		if st.Dirty {
 			return true, st.Description, st.Vault
 		}
@@ -6843,6 +6850,18 @@ func apiDesktopReady(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	signalDesktopEditorReady()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func apiDesktopPresent(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Metodo non consentito", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requestNativeDesktopPresent() {
+		jsonErr(w, http.StatusConflict, "Finestra nativa non disponibile")
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -6935,7 +6954,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "Avviso: lock finestra desktop non disponibile; uso il browser: %v\n", lockErr)
 			desktopLaunch = false
 		} else if !acquired {
-			if openExistingDesktopInstance(2 * time.Second) {
+			if openExistingDesktopInstanceFor(getVaultDir(), 2*time.Second) {
 				return
 			}
 			message := "PubCraft è già in esecuzione, ma l'istanza attiva non è raggiungibile. Chiudi l'eventuale finestra esistente prima di avviare un'altra istanza."
@@ -7011,6 +7030,7 @@ func main() {
 	mux.HandleFunc("/api/diagnostics/report", apiDiagReport)
 	mux.HandleFunc("/api/diagnostics/export", apiDiagExport)
 	mux.HandleFunc("/api/desktop-ready", apiDesktopReady)
+	mux.HandleFunc("/api/desktop-present", apiDesktopPresent)
 	mux.HandleFunc("/api/client-dirty", apiClientDirty)
 
 	// Watch Mode endpoints
@@ -7089,7 +7109,11 @@ func main() {
 	if port > 0 && (strings.HasPrefix(url, "http://0.0.0.0") || strings.HasPrefix(url, "http://[::]")) {
 		url = fmt.Sprintf("http://127.0.0.1:%d", port)
 	}
-	if err := writeInstanceDescriptor(port, url); err != nil {
+	instanceMode := instanceModeBrowser
+	if desktopLaunch {
+		instanceMode = instanceModeNative
+	}
+	if err := writeInstanceDescriptorState(port, url, getVaultDir(), instanceMode); err != nil {
 		fmt.Fprintf(os.Stderr, "Avviso: impossibile salvare descrittore istanza: %v\n", err)
 	}
 	defer removeInstanceDescriptor()
@@ -7197,6 +7221,7 @@ func securityMiddleware(next http.Handler) http.Handler {
 		mutatingPrefixes := []string{
 			"/api/save", "/api/newproject", "/api/openat", "/api/mkdir",
 			"/api/desktop-ready",
+			"/api/desktop-present",
 			"/api/import", "/api/addcover", "/api/delcover", "/api/useasepubcover",
 			"/api/setstyle", "/api/setfont", "/api/setscenebreak", "/api/setopening", "/api/setchapterstart", "/api/setrunningheads", "/api/setfrontmatternumbers",
 			"/api/importdocx", "/api/import-manuscript", "/api/newchapter", "/api/reorder", "/api/deletechapter",

@@ -101,7 +101,16 @@ func newLinuxDesktopWindowWithOptions(appURL string, opts linuxDesktopWindowOpti
 				w.Terminate()
 			}
 		},
-		onDecision:    opts.onCloseDecision,
+		onDecision: opts.onCloseDecision,
+		otherDrafts: func(excludeClientID string) []string {
+			if dirty, desc, _ := getAnyClientDirtyExcept(excludeClientID); dirty {
+				if desc == "" {
+					desc = "chapter"
+				}
+				return []string{"other-client:" + desc}
+			}
+			return nil
+		},
 		queryTimeout:  opts.queryTimeout,
 		promptTimeout: opts.promptTimeout,
 	})
@@ -205,6 +214,7 @@ func serveLinuxDesktopApplication(server *http.Server, listener net.Listener, ap
 		return err
 	}
 	finishFallback := func(windowErr error) error {
+		_ = updateInstanceDescriptorMode(instanceModeBrowser)
 		desktopWindowFallback(windowErr)
 		if launch {
 			target := appURL
@@ -254,6 +264,7 @@ func serveLinuxDesktopApplication(server *http.Server, listener net.Listener, ap
 	destroyWindow := func() {
 		destroyOnce.Do(func() {
 			setNativeDesktopCloseRequest(nil)
+			setNativeDesktopPresentRequest(nil)
 			ctrl.cleanup()
 			ctrl.view.Destroy()
 		})
@@ -272,12 +283,22 @@ func serveLinuxDesktopApplication(server *http.Server, listener net.Listener, ap
 		defer close(coordinatorDone)
 		timer := time.NewTimer(timeout)
 		defer timer.Stop()
-		select {
-		case <-readyCh:
+		markReady := func() {
 			if ready.CompareAndSwap(false, true) {
 				setNativeDesktopCloseRequest(ctrl.requestClose)
+				setNativeDesktopPresentRequest(func() {
+					ctrl.view.Dispatch(func() {
+						ctrl.view.Focus()
+						ctrl.view.Raise()
+					})
+				})
+				_ = updateInstanceDescriptorMode(instanceModeNative)
 				ctrl.reveal()
 			}
+		}
+		select {
+		case <-readyCh:
+			markReady()
 		case err := <-navFailure:
 			if !ready.Load() {
 				stateMu.Lock()
@@ -291,10 +312,7 @@ func serveLinuxDesktopApplication(server *http.Server, listener net.Listener, ap
 			if !ready.Load() {
 				select {
 				case <-readyCh:
-					if ready.CompareAndSwap(false, true) {
-						setNativeDesktopCloseRequest(ctrl.requestClose)
-						ctrl.reveal()
-					}
+					markReady()
 					return
 				default:
 				}

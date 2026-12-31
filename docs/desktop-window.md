@@ -42,9 +42,15 @@ Before that ready signal, a window-creation error, initial navigation failure
 or an unresponsive/mute renderer (10-second ready timeout) destroys the hidden
 window and falls back to the system browser on the same HTTP server. The
 per-user instance lock and `instance.json` descriptor stay held for as long as
-the fallback server runs; a second launch sees the lock, reads the active
-instance descriptor and reopens that existing URL in the browser, without
-starting another server or replacing the descriptor.
+the instance runs. A second launch sees the lock and reads the active descriptor:
+when the native window is live it asks that instance to bring the existing window
+to the foreground (`POST /api/desktop-present`) instead of opening another editor
+in the browser; if the window cannot be presented it warns without starting a
+second server or opening a browser editor. Only when the first instance is in
+browser fallback does the second launch reopen the existing URL in the browser.
+If the second launch requested a different book than the one recorded in the
+active descriptor, the warning/notice reports the mismatch and the existing
+instance stays on its current book.
 
 After the ready signal, failures do not trigger an automatic browser fallback,
 window close or page reload. A native close request (title-bar button, Alt+F4,
@@ -55,9 +61,11 @@ and in-flight project mutations). Only a clean, current answer closes the
 window. A dirty snapshot or an unresponsive renderer (query timeout) unfreezes
 the page and shows a native confirmation with the reason, defaulting to
 "Resta aperta"; only the explicit "Chiudi comunque" choice warns about losing
-unsaved text and closes the window. A web-process crash/termination is reported
-by WebKitGTK's `web-process-terminated` signal and lets the window close
-without waiting for the dead renderer.
+unsaved text and closes the window. Drafts reported by other clients through
+`/api/client-dirty` are also considered, excluding the native page's own client
+id; a dirty other client requires the same explicit confirmation. A web-process
+crash/termination is reported by WebKitGTK's `web-process-terminated` signal
+and lets the window close without waiting for the dead renderer.
 
 ## Export
 

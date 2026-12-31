@@ -70,6 +70,28 @@ func requestNativeDesktopClose() bool {
 	return true
 }
 
+var nativeDesktopPresentRequest struct {
+	sync.RWMutex
+	request func()
+}
+
+func setNativeDesktopPresentRequest(request func()) {
+	nativeDesktopPresentRequest.Lock()
+	nativeDesktopPresentRequest.request = request
+	nativeDesktopPresentRequest.Unlock()
+}
+
+func requestNativeDesktopPresent() bool {
+	nativeDesktopPresentRequest.RLock()
+	request := nativeDesktopPresentRequest.request
+	nativeDesktopPresentRequest.RUnlock()
+	if request == nil {
+		return false
+	}
+	request()
+	return true
+}
+
 const desktopBridgeInitScript = `(() => {
   'use strict';
   const external = (raw) => {

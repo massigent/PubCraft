@@ -301,3 +301,76 @@ func TestDesktopCloseScriptsAskTheLivePage(t *testing.T) {
 		t.Fatalf("state script missing token call: %s", state)
 	}
 }
+
+func TestDesktopCloseFlowOtherClientDirtyPromptsAndExcludesOwnPage(t *testing.T) {
+	queries := make(chan int64, 1)
+	prompts := make(chan desktopClosePrompt, 1)
+	unfrozen := make(chan int64, 1)
+	terminated := make(chan struct{}, 1)
+	excluded := make(chan string, 1)
+	flow := newDesktopCloseFlow(desktopCloseFlowOptions{
+		query:    func(token int64) { queries <- token },
+		unfreeze: func(token int64) { unfrozen <- token },
+		promptDetail: func(_ int64, p desktopClosePrompt) {
+			prompts <- p
+		},
+		otherDrafts: func(excludeClientID string) []string {
+			excluded <- excludeClientID
+			if excludeClientID != "tab_own" {
+				return []string{"wrong-client-excluded"}
+			}
+			return []string{"other-client:chapter"}
+		},
+		terminate:     func() { terminated <- struct{}{} },
+		queryTimeout:  time.Second,
+		promptTimeout: time.Second,
+	})
+	flow.Requested()
+	token := <-queries
+	flow.ReportSnapshot(token, false, nil, "tab_own")
+	if got := <-unfrozen; got != token {
+		t.Fatalf("other-client dirty unfreeze token = %d, want %d", got, token)
+	}
+	if got := <-excluded; got != "tab_own" {
+		t.Fatalf("excluded client id = %q, want tab_own", got)
+	}
+	select {
+	case p := <-prompts:
+		if len(p.Reasons) != 1 || p.Reasons[0] != "other-client:chapter" {
+			t.Fatalf("prompt reasons = %v, want other client reason", p.Reasons)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("other dirty client did not prompt")
+	}
+	flow.Decision(token, true)
+	select {
+	case <-terminated:
+	case <-time.After(time.Second):
+		t.Fatal("explicit confirm with other dirty client did not terminate")
+	}
+}
+
+func TestGetAnyClientDirtyExceptExcludesOwnPage(t *testing.T) {
+	clientDirtyMu.Lock()
+	old := dirtyClients
+	dirtyClients = map[string]clientDirtyEntry{
+		"own":   {Dirty: true, Description: "chapter", Vault: "/book", UpdatedAt: time.Now()},
+		"other": {Dirty: true, Description: "note", Vault: "/book", UpdatedAt: time.Now()},
+	}
+	clientDirtyMu.Unlock()
+	t.Cleanup(func() {
+		clientDirtyMu.Lock()
+		dirtyClients = old
+		clientDirtyMu.Unlock()
+	})
+	dirty, desc, _ := getAnyClientDirtyExcept("own")
+	if !dirty || desc != "note" {
+		t.Fatalf("getAnyClientDirtyExcept(own) = (%v, %q), want other note", dirty, desc)
+	}
+	clientDirtyMu.Lock()
+	delete(dirtyClients, "other")
+	clientDirtyMu.Unlock()
+	if dirty, desc, _ := getAnyClientDirtyExcept("own"); dirty || desc != "" {
+		t.Fatalf("getAnyClientDirtyExcept(own) after clearing other = (%v, %q), want clean", dirty, desc)
+	}
+}

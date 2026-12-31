@@ -233,6 +233,9 @@ func TestFallbackKeepsLockAndDescriptorAndSecondLaunchReopensBrowser(t *testing.
 	if desc.PID != first.Process.Pid {
 		t.Fatalf("descriptor pid = %d, want %d", desc.PID, first.Process.Pid)
 	}
+	if desc.Mode != instanceModeBrowser {
+		t.Fatalf("fallback descriptor mode = %q, want %q", desc.Mode, instanceModeBrowser)
+	}
 	if _, err := os.Stat(filepath.Join(config, "desktop-window.lock")); err != nil {
 		t.Fatalf("lock file missing during fallback: %v", err)
 	}
