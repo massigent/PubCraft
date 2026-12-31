@@ -8,7 +8,8 @@ pending. Beta.3 remains the latest published release until all gates pass.
 
 - Candidate version: `1.0.0-beta.4`; installer build number: `12`.
 - Branch: `release/1.0.0-beta.4`, created from `finestra-nativa` commit
-  `a7f6ba0` ("Allow native window to start at /watch instead of rejecting it").
+  `a7f6ba0` ("Allow native window to start at /watch instead of rejecting it"),
+  plus the review fixes committed after `b72ec1d` on this branch.
 - Final release commit, tag `v1.0.0-beta.4`, CI run IDs, package provenance and
   SHA-256 checksums: pending. Nothing was pushed or published in this pass.
 
@@ -22,13 +23,23 @@ Run on the local Debian x86_64 host with the pinned Go 1.27.3 toolchain on
 - `git diff --check` — passed.
 - `node --check src/pubcraftgui/web/static/app.js` and
   `node --check src/pubcraftgui/web/static/watch.js` — passed.
-- `go -C src/pubcraftgui vet ./...` — passed.
-- `make check` — passed: C core checks, `tests/test_cli.sh build/pubcraft`,
-  `go test -race -count=1 -v .`, `go test -tags webview -race -count=1 .`,
-  `go vet -tags webview ./...` and the Python release-guard suite (22 tests).
-  In the verbose run, optional private Scrivener template tests and the opt-in
-  `PUBCRAFT_E2E_PDF=1` PDF-renderer tests were skipped because their fixtures
-  and renderer are not configured.
+- Targeted static Node VM tests — passed: `tests/test_desktop_drafts.cjs`,
+  `tests/test_close_state.cjs`, `tests/test_preview_links.cjs`,
+  `tests/test_sync_performance.cjs`.
+- `go -C src/pubcraftgui vet ./...` (no webview tag) — passed.
+- `go -C src/pubcraftgui vet -tags webview ./...` — passed.
+- `make check` — passed with the local `zip` shim on `PATH`: C core checks,
+  `tests/test_cli.sh build/pubcraft`, `go test -race -count=1 -v .`,
+  `go test -tags webview -race -count=1 .`, `go vet -tags webview ./...` and
+  the Python release-guard suite (23 tests). In the verbose run, optional
+  private Scrivener template tests and the opt-in `PUBCRAFT_E2E_PDF=1`
+  PDF-renderer tests were skipped because their fixtures and renderer are not
+  configured.
+- Linux native-window Xvfb suite — passed: all 22 `^TestNative` tests ran
+  individually with `PUBCRAFT_NATIVE_SMOKE=1` under Xvfb plus Openbox
+  (`NATIVE_SUMMARY ran=22 failed=0`), including the startup fallback/lock
+  descriptor check and the native window close, renderer-death, timeout,
+  export and watch-path tests.
 - Windows cross-compilation checks (build/tests compile only, not executed on
   Windows): `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C src/pubcraftgui
   build -tags webview ...`, `... test -tags webview -c ...` and
@@ -52,9 +63,8 @@ actual Windows CI job has not run yet and remains to be verified after push.
 - Push of `release/1.0.0-beta.4` and the `Release builds` workflow (Linux x64,
   Fedora RPM, Windows x64, Universal 2 macOS build and native Intel/Apple
   Silicon tests) — pending.
-- Linux native-window Xvfb suite (`PUBCRAFT_NATIVE_SMOKE=1`) — not rerun in
-  this pass (no Xvfb/Openbox in this environment); CI job pending. The existing
-  branch evidence is Xvfb-only.
+- CI native-window job for the pushed branch — pending (the local Xvfb suite
+  above is not a physical-desktop or package test).
 - Real Linux desktop testing (physical X11 and Wayland/GTK 4), package install
   and AppImage entry-point checks — not performed.
 - Native Windows smoke, portable/installer checks and disposable silent install
@@ -62,8 +72,9 @@ actual Windows CI job has not run yet and remains to be verified after push.
 - Universal macOS build, `make verify-macos-release`, native Intel/Apple Silicon
   package tests and the manual Mac GUI checklist — pending; no macOS artifacts
   exist yet.
-- Browser suite (`make check-browser`), EPUBCheck and manual installation tests
-  — not rerun in this pass.
+- Full browser/CDP suite (`make check-browser`), EPUBCheck and manual
+  installation tests — not run in this pass; only the targeted static Node VM
+  checks listed above were run.
 - Release asset contents, signatures, sizes and SHA-256 digests — pending;
   record them and freeze the download links only after all CI and native gates
   succeed.
