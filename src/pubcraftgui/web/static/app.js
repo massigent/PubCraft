@@ -4791,6 +4791,36 @@ function hasPendingRename() {
   return false;
 }
 
+function desktopModalVisible(id) {
+  try {
+    const modal = $(id);
+    return !!modal && !!modal.classList && !modal.classList.contains("hidden");
+  } catch (_) {
+    return false;
+  }
+}
+
+function hasDraftInModalFields(modalId, fieldIds) {
+  if (!desktopModalVisible(modalId)) return false;
+  for (const id of fieldIds) {
+    try {
+      const el = $(id);
+      if (el && String(el.value ?? "").trim() !== "") return true;
+    } catch (_) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasUnsavedNewChapterDraft() {
+  return hasDraftInModalFields("newChapterModal", ["newChapterSummary", "newChapterTitle"]);
+}
+
+function hasUnsavedReportDraft() {
+  return hasDraftInModalFields("reportIssueModal", ["reportDesc", "reportExpected", "reportObserved"]);
+}
+
 function draftStateReasons() {
   const reasons = [];
   const add = (condition, name) => {
@@ -4822,6 +4852,8 @@ function draftStateReasons() {
     reasons.push("ime-composition");
   }
   add(hasPendingRename(), "rename-pending");
+  add(hasUnsavedNewChapterDraft(), "new-chapter-draft");
+  add(hasUnsavedReportDraft(), "report-draft");
   return reasons;
 }
 
@@ -4846,6 +4878,7 @@ function desktopCloseReasons() {
   add(typeof isLoadingNote !== "undefined" && isLoadingNote, "note-loading");
   add(typeof isProjectSwitching !== "undefined" && isProjectSwitching, "project-transition");
   add(typeof isBuilding !== "undefined" && isBuilding, "build");
+  add(typeof activeProjectMutations !== "undefined" && activeProjectMutations > 0, "project-mutation");
   return reasons;
 }
 

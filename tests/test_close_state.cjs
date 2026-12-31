@@ -11,12 +11,35 @@ assert(start >= 0 && end > start, 'close/synopsis implementation not found');
 
 function makeContext() {
   let synopsisHidden = true;
+  let newChapterHidden = true;
+  let reportHidden = true;
   const synopsisInput = { value: '', focus() {} };
   const synopsisModal = { classList: { add() { synopsisHidden = true; }, remove() { synopsisHidden = false; } } };
+  const newChapterModal = {
+    classList: {
+      add(c) { if (c === 'hidden') newChapterHidden = true; },
+      remove(c) { if (c === 'hidden') newChapterHidden = false; },
+      contains(c) { return c === 'hidden' ? newChapterHidden : false; },
+    },
+  };
+  const newChapterSummary = { value: '' };
+  const newChapterTitle = { value: '' };
+  const reportIssueModal = {
+    classList: {
+      add(c) { if (c === 'hidden') reportHidden = true; },
+      remove(c) { if (c === 'hidden') reportHidden = false; },
+      contains(c) { return c === 'hidden' ? reportHidden : false; },
+    },
+  };
+  const reportDesc = { value: '' };
+  const reportExpected = { value: '' };
+  const reportObserved = { value: '' };
   const bookInput = { value: '', classList: { contains: (c) => c === 'hidden' } };
   const chapterInput = { value: '', classList: { contains: (c) => c === 'hidden' } };
   const elements = {
     synopsisInput, synopsisModal,
+    newChapterModal, newChapterSummary, newChapterTitle,
+    reportIssueModal, reportDesc, reportExpected, reportObserved,
     topbarBookTitleInput: bookInput,
     curNameInput: chapterInput,
   };
@@ -47,6 +70,8 @@ function makeContext() {
     ctx,
     hidden: () => synopsisHidden,
     visibly: () => ({ bookInput, chapterInput }),
+    newChapter: () => ({ hidden: newChapterHidden, modal: newChapterModal, summary: newChapterSummary, title: newChapterTitle }),
+    report: () => ({ hidden: reportHidden, modal: reportIssueModal, desc: reportDesc, expected: reportExpected, observed: reportObserved }),
     listeners,
     sync() {
       // Keep synopsis input visible state aligned with its real hidden flag.
@@ -85,7 +110,7 @@ const parse = s => JSON.parse(s);
 
 // 2. Every draft source contributes to the unified state.
 {
-  const { ctx, visibly, sync } = makeContext();
+  const { ctx, visibly, sync, newChapter: newChapterUI, report: reportUI } = makeContext();
   const set = (name, value) => vm.runInContext(`${name} = ${JSON.stringify(value)}`, ctx);
   const reasons = () => parse(vm.runInContext('window.__pubcraftDesktopBeginClose(1)', ctx)).reasons;
   const cancel = () => vm.runInContext('window.__pubcraftDesktopCancelClose(1)', ctx);
@@ -190,6 +215,44 @@ const parse = s => JSON.parse(s);
   set('dirty', true);
   assert.equal(vm.runInContext('hasPendingDrafts()', ctx), true);
   cancel(); set('dirty', false);
+
+  // Open new-chapter form synopsis/title and report description are drafts too.
+  const nc = newChapterUI();
+  nc.modal.classList.remove('hidden');
+  nc.summary.value = '  future synopsis \n';
+  assert(reasons().includes('new-chapter-draft'));
+  cancel();
+  nc.modal.classList.add('hidden');
+  assert.equal(vm.runInContext('hasPendingDrafts()', ctx), false, 'cancelled new-chapter form is not a draft');
+  nc.title.value = 'future title';
+  nc.modal.classList.remove('hidden');
+  assert(reasons().includes('new-chapter-draft'));
+  cancel();
+  nc.title.value = '';
+  nc.summary.value = '';
+  nc.modal.classList.add('hidden');
+
+  const rep = reportUI();
+  rep.modal.classList.remove('hidden');
+  rep.desc.value = 'synthetic report description';
+  assert(reasons().includes('report-draft'));
+  cancel();
+  rep.modal.classList.add('hidden');
+  assert.equal(vm.runInContext('hasPendingDrafts()', ctx), false, 'cancelled report form is not a draft');
+  rep.desc.value = '';
+  rep.expected.value = 'expected';
+  rep.modal.classList.remove('hidden');
+  assert(reasons().includes('report-draft'));
+  cancel();
+  rep.expected.value = '';
+  rep.modal.classList.add('hidden');
+
+  // In-flight project mutations also veto close, without marking the document dirty.
+  set('activeProjectMutations', 1);
+  assert(reasons().includes('project-mutation'));
+  assert.equal(vm.runInContext('hasUnsavedWork()', ctx), true);
+  assert.equal(vm.runInContext('hasPendingDrafts()', ctx), false);
+  cancel(); set('activeProjectMutations', 0);
 
   assert.equal(vm.runInContext('hasUnsavedWork()', ctx), false);
   assert.equal(parse(vm.runInContext('window.__pubcraftDesktopBeginClose(2)', ctx)).clean, true);
