@@ -27,7 +27,7 @@ Release precedente (ripiego): [download e note beta 2](https://github.com/massig
 
 **Installazione Mac:** estrai il ZIP e trascina `PubCraft.app` in Applicazioni, oppure usa il DMG come prima. **Richiede macOS 13 Ventura o successivo; Rosetta non serve.** Launcher, compilatore, GUI e helper PDF contengono entrambi i tipi di processore. Chiudi la vecchia app prima di sostituirla.
 
-La beta.3 pubblicata apre l'editor nel browser su Linux e Windows. La finestra nativa sperimentale di questo ramo di sviluppo è disabilitata per sicurezza; vedi lo [stato della finestra desktop](docs/desktop-window.md). Il launcher macOS non cambia. La generazione PDF richiede ancora un renderer adatto configurato.
+La beta.3 pubblicata apre l'editor nel browser su Linux e Windows. In questo ramo di sviluppo la build Linux con il tag `webview` apre una finestra nativa dell'editor; Windows continua a usare il browser. Vedi lo [stato della finestra desktop](docs/desktop-window.md). Il launcher macOS non cambia. La generazione PDF richiede ancora un renderer adatto configurato.
 
 > **Avviso sicurezza macOS (Gatekeeper / "Sposta nel Cestino"):**  
 > PubCraft è un progetto open source indipendente e gratuito con firma *ad-hoc*. Non disponendo di un certificato a pagamento Apple Developer ($99/anno) né di notarizzazione, al primo avvio macOS (in particolare su Sonoma e Sequoia) potrebbe bloccare l'applicazione mostrando l'avviso allarmante: *"PubCraft è danneggiato e non può essere aperto. Dovresti spostarlo nel Cestino."*  
@@ -127,7 +127,7 @@ Il browser viene servito da un processo locale, non da un servizio ospitato. Gli
 
 ## Compilazione e test
 
-Minimo sorgenti di questo ramo: `make`, compilatore C, Go 1.27.1+ e Python. Le release usano il Go fissato in `.go-version`; il backend desktop sperimentale è disabilitato (vedi [stato](docs/desktop-window.md)). La GUI Linux non richiede header GTK né `pkg-config` per la compilazione; le build Linux richiedono glibc 2.35 o superiore. Il packaging Universal richiede SDK/strumenti di firma macOS e Python 3.12+; il pacchetto Fedora RPM richiede `rpm-build` (costruito nel container CI `fedora:41`).
+Minimo sorgenti di questo ramo: `make`, compilatore C, Go 1.27.1+ e Python. Le release usano il Go fissato in `.go-version`; il backend desktop Windows resta disabilitato e la finestra nativa Linux è attiva nelle build Linux con tag (vedi [stato](docs/desktop-window.md)). La GUI Linux non richiede header GTK né `pkg-config` per la compilazione; le build Linux richiedono glibc 2.35 o superiore. Il packaging Universal richiede SDK/strumenti di firma macOS e Python 3.12+; il pacchetto Fedora RPM richiede `rpm-build` (costruito nel container CI `fedora:41`).
 
 ```sh
 make                       # sviluppo nativo, NON release Mac
