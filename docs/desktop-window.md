@@ -3,20 +3,31 @@
 The **1.0.0-beta.4 candidate** enables the **Linux** native window for GUI
 builds that use the `webview` tag (`make all` on Linux does). Windows opens the
 editor in the browser: the native **Windows** window remains disabled and uses
-the browser with a warning. The macOS launcher, CLI and MCP paths are unchanged.
-Explicit server mode (`PUBCRAFTGUI_LISTEN`) and `PUBCRAFTGUI_NO_BROWSER=1` keep
-the browser/headless flow. The published 1.0.0-beta.3 remains browser-only on
+the browser with a warning. The macOS native window, launcher, package and
+CLI/MCP paths are unchanged from beta.3, but the shared web editor
+(`src/pubcraftgui/web/static/app.js`) changes apply on every platform:
+chapter deletion clears stale drafts and confirms removing a missing chapter
+with open text, synopsis drafts survive failures/conflicts, and preview links
+use delegated clicks with `noopener`. Explicit server mode
+(`PUBCRAFTGUI_LISTEN`) and `PUBCRAFTGUI_NO_BROWSER=1` keep the
+browser/headless flow. The published 1.0.0-beta.3 remains browser-only on
 Linux and Windows.
 
 ## Linux backend
 
 The Linux window uses glaze's pure-Go/purego backend; it needs no GTK/WebKit
-development headers or `pkg-config`. At runtime purego loads GTK 3 with
-WebKitGTK 4.1/4.0, or GTK 4 with WebKitGTK 6.0. The DEB/RPM metadata keeps its
-provisional GTK/WebKit runtime dependencies; portable tar and AppImage do not
-bundle WebKitGTK and need a compatible host runtime. Linux builds target glibc
-2.35 or newer. A missing display or GTK/WebKit library produces a warning and
-falls back to the system browser before the editor becomes writable.
+development headers or `pkg-config`. At runtime purego prefers GTK 3
+(`libgtk-3.so.0`) with WebKitGTK 4.1 (`libwebkit2gtk-4.1.so.0`) or 4.0
+(`libwebkit2gtk-4.0.so.37`). Only when that WebKitGTK library is absent does
+it load GTK 4 (`libgtk-4.so.1`) with WebKitGTK 6.0 (`libwebkitgtk-6.0.so.4`);
+GTK4 is never loaded alongside GTK3 in the same process. On the GTK4 fallback
+the unsaved-changes dialog uses `zenity`, `kdialog` or `xmessage`; when none is
+available the native window is not created and the app falls back to the
+browser. The DEB/RPM metadata keeps its provisional GTK/WebKit runtime
+dependencies; portable tar and AppImage do not bundle WebKitGTK and need a
+compatible host runtime. Linux builds target glibc 2.35 or newer. A missing
+display or GTK/WebKit library produces a warning and falls back to the system
+browser before the editor becomes writable.
 
 ## Confinement
 
@@ -52,7 +63,10 @@ per-user instance lock and `instance.json` descriptor stay held for as long as
 the instance runs. A second launch sees the lock and reads the active descriptor:
 when the native window is live it asks that instance to bring the existing window
 to the foreground (`POST /api/desktop-present`) instead of opening another editor
-in the browser; if the window cannot be presented it warns without starting a
+in the browser. During startup the second launch waits for the window to become
+ready (or for the descriptor to switch to browser fallback) and stays silent
+instead of warning that the window could not be presented; if the native window
+is still not presentable at the timeout it exits quietly without starting a
 second server or opening a browser editor. Only when the first instance is in
 browser fallback does the second launch reopen the existing URL in the browser.
 If the second launch requested a different book than the one recorded in the
@@ -72,7 +86,9 @@ unsaved text and closes the window. Drafts reported by other clients through
 `/api/client-dirty` are also considered, excluding the native page's own client
 id; a dirty other client requires the same explicit confirmation. A web-process
 crash/termination is reported by WebKitGTK's `web-process-terminated` signal
-and lets the window close without waiting for the dead renderer.
+and lets the window close without waiting for the dead renderer. Live Watch
+(`--watch`) is read-only and reports a clean snapshot, so its window closes
+without a draft confirmation unless another client has unsaved drafts.
 
 ## Export
 
@@ -107,7 +123,8 @@ reveal and no reload/fallback/close after a later failure; and browser export of
 a known artifact with an existing same-name Downloads file left intact.
 
 Not yet verified: the actual Linux desktop of a user (X11 and Wayland/GTK4
-variants), distributed Linux packages and AppImage entry point, real Windows
+variants; the GTK4 + WebKitGTK 6.0 fallback path was only covered by selection
+unit tests, not run natively), distributed Linux packages and AppImage entry point, real Windows
 WebView2 behaviour (including shutdown/logoff), and native macOS changes. Xvfb
 is not a desktop or package certification; the Windows installer still does not
 bundle the WebView2 Runtime.

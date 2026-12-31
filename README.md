@@ -29,7 +29,7 @@ Previous release (fallback): [beta.3 downloads and notes](https://github.com/mas
 
 **Mac installation:** extract the app ZIP and drag `PubCraft.app` into Applications, or use the DMG as usual. **macOS 13 Ventura or newer; no Rosetta required.** The launcher, CLI, GUI and PDF helper all include both CPU architectures. Quit the old app before replacing it.
 
-The 1.0.0-beta.4 candidate opens the editor in a native GTK 3 + WebKitGTK window on Linux; Windows still uses the browser and the macOS app window is unchanged. The Linux native window has been tested only under Xvfb, not on a real desktop or in distributed packages: keep backups and a separate copy of the book. See [desktop window status](docs/desktop-window.md). PDF generation still requires a suitable configured renderer.
+The 1.0.0-beta.4 candidate opens the editor in a native GTK 3 + WebKitGTK 4.1/4.0 window on Linux (`libgtk-3.so.0` with `libwebkit2gtk-4.1.so.0` or `libwebkit2gtk-4.0.so.37`); GTK 4 + WebKitGTK 6.0 (`libgtk-4.so.1` with `libwebkitgtk-6.0.so.4`) is used only when the GTK 3 stack is absent and a `zenity`/`kdialog`/`xmessage` close-confirmation helper is available, otherwise it falls back to the browser. Windows still uses the browser. The macOS native window, Universal 2 binaries and package are unchanged from beta.3, but the shared editor `app.js` changes for chapter deletion, synopsis drafts and preview links apply on all systems. The Linux native window has been tested only under Xvfb with GTK 3 + WebKitGTK 4.1, not on a real desktop, on the GTK 4 fallback path or in distributed packages: keep backups and a separate copy of the book. See [desktop window status](docs/desktop-window.md). PDF generation still requires a suitable configured renderer.
 
 > **macOS Security Notice (Gatekeeper / "Move to Trash"):**  
 > PubCraft is a free open-source project with an ad-hoc code signature and is not enrolled in the paid Apple Developer Program ($99/year) or notarized by Apple. On first launch, macOS (especially Sonoma and Sequoia) may block the application with a false-alarm dialog: *"PubCraft is damaged and cannot be opened. You should move it to the Trash."*  
@@ -47,7 +47,7 @@ The app is ad-hoc signed, not Developer ID signed/notarized; PKG and Windows ins
 
 ## What's new?
 
-**Beta.4:** Linux builds open the editor in a native GTK 3 + WebKitGTK window with origin-confined navigation, browser-handled external links/downloads, ready-gated startup with browser fallback, and unsaved-draft close confirmation. Tested under Xvfb only, not yet on a physical Linux desktop or in distributed packages. Windows still uses the browser; macOS is unchanged.
+**Beta.4:** Linux builds open the editor in a native GTK 3 + WebKitGTK 4.1/4.0 window (`libgtk-3.so.0` + `libwebkit2gtk-4.1.so.0`/`4.0`; GTK 4 + WebKitGTK 6.0 only when GTK 3 is absent and a `zenity`/`kdialog`/`xmessage` close-confirmation helper is available, otherwise browser fallback) with origin-confined navigation, browser-handled external links/downloads, ready-gated startup with browser fallback, and unsaved-draft close confirmation. Tested under Xvfb only with GTK 3 + WebKitGTK 4.1, not yet on a physical Linux desktop, the GTK 4 fallback or distributed packages. Shared editor fixes apply on all systems: chapter deletion cleanup/confirmation, synopsis draft preservation, and preview links with `noopener`. Windows still uses the browser; the macOS native window and package are unchanged.
 
 **Beta.3:** `PubCraft.app` opens the editor in a native AppKit/WKWebView window, with app menus, project opens routed to the resident editor, secondary windows, native download handling, and startup/close error messages. The GUI child process stops with the launcher. Universal 2 and macOS 13+ remain mandatory for every executable and package.
 
@@ -131,7 +131,7 @@ The browser UI is served by a local process, not a hosted service. Other manuscr
 
 ## Build and test
 
-Source minimum for this release: `make`, a C compiler, Go 1.27.1+ and Python. Release builds use the pinned `.go-version`; the Windows desktop backend remains disabled and the Linux native window is enabled in tagged Linux builds (see [status](docs/desktop-window.md)). The Linux GUI does not need GTK headers or `pkg-config` to compile; Linux builds target glibc 2.35 or newer. Universal Mac packaging needs macOS SDK/signing tools and Python 3.12+; Fedora RPM packaging requires `rpm-build` (built in the `fedora:44` CI container).
+Source minimum for this release: `make`, a C compiler, Go 1.27.1+ and Python. Release builds use the pinned `.go-version`; the Windows desktop backend remains disabled and the Linux native window is enabled in tagged Linux builds, preferring GTK 3 + WebKitGTK 4.1/4.0 (`libgtk-3.so.0` + `libwebkit2gtk-4.1.so.0`/`4.0`) with GTK 4 + WebKitGTK 6.0 only when GTK 3 is absent and a close-confirmation helper exists (see [status](docs/desktop-window.md)). The Linux GUI does not need GTK headers or `pkg-config` to compile; Linux builds target glibc 2.35 or newer. Universal Mac packaging needs macOS SDK/signing tools and Python 3.12+; Fedora RPM packaging requires `rpm-build` (built in the `fedora:44` CI container).
 
 ```sh
 make                       # native development tools, NOT a Mac release

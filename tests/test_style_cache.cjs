@@ -7,7 +7,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/pubcraftgui/web/static/app.js'), 'utf8');
 const blockStart = source.indexOf('const styleCssResponseCache = new Map();');
-const blockEnd = source.indexOf('let debPrev = null;');
+const blockEnd = source.indexOf('function handlePreviewLinkClick(');
 assert(blockStart >= 0 && blockEnd > blockStart, 'refreshStyle block not found in app.js');
 const block = source.slice(blockStart, blockEnd);
 

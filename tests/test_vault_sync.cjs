@@ -130,6 +130,19 @@ chapters:
 
     console.log('[Test 5] Rimozione esplicita della voce orfana (✕)...');
     await page.click('#chapterList li[data-file="01.md"] .x');
+    // The missing chapter is still open with its text: the editor must ask
+    // before removing the entry and discarding the only open copy.
+    await page.waitForFunction(() => {
+      const modal = document.getElementById('modal');
+      return modal && !modal.classList.contains('hidden') &&
+        /Rimuovi la voce/i.test(document.getElementById('modalOut')?.nextElementSibling?.textContent || document.getElementById('modal').textContent);
+    }, SYNC_WAIT);
+    await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll('#modalActions button')];
+      const remove = buttons.find(btn => /Rimuovi la voce/i.test(btn.textContent));
+      if (!remove) throw new Error('missing confirm removal button');
+      remove.click();
+    });
     await page.waitForFunction(() => !document.querySelector('#chapterList li[data-file="01.md"]'), SYNC_WAIT);
 
     assert.deepStrictEqual(await listFiles(page), ['02-capitolo-secondo.md', '03.md'],
