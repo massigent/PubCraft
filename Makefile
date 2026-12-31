@@ -12,6 +12,14 @@ PREFIX ?= /usr/local
 BIN := build/pubcraft
 SRC := src/pubcraft.c
 GUI := build/pubcraftgui
+HOST_OS := $(shell uname -s)
+GUI_TAGS :=
+GUI_BUILD_ENV :=
+GUI_BUILD_LDFLAGS :=
+ifeq ($(HOST_OS),Linux)
+GUI_TAGS := -tags webview
+GUI_BUILD_ENV := CGO_ENABLED=0
+endif
 GUISRC := $(wildcard src/pubcraftgui/*.go) src/pubcraftgui/go.mod src/pubcraftgui/go.sum
 GUIWEB := $(shell find src/pubcraftgui/web -type f)
 FONTFILES := $(shell find fonts -type f)
@@ -38,7 +46,7 @@ $(BIN): $(SRC) src/chapter_unicode_letters.h
 
 $(GUI): $(GUISRC) $(GUIWEB)
 	@mkdir -p build
-	go -C src/pubcraftgui build -trimpath -o ../../$(GUI) .
+	$(GUI_BUILD_ENV) go -C src/pubcraftgui build $(GUI_TAGS) -trimpath -ldflags '$(GUI_BUILD_LDFLAGS)' -o ../../$(GUI) .
 
 $(HTML2PDF): src/pubcraft-html2pdf.m
 	@mkdir -p build
@@ -110,6 +118,8 @@ check: $(BIN) $(GUI) $(CHECKCORE)
 	./$(CHECKCORE)
 	bash tests/test_cli.sh $(BIN)
 	go -C src/pubcraftgui test -race -count=1 -v .
+	go -C src/pubcraftgui test -tags webview -race -count=1 .
+	go -C src/pubcraftgui vet -tags webview ./...
 	python3 -m unittest discover -s tests -p test_release_guards.py
 
 check-browser: all
@@ -120,9 +130,9 @@ verify-packages:
 
 linux: linux-amd64 linux-arm64
 linux-amd64:
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C src/pubcraftgui build -trimpath -o ../../build/pubcraftgui-linux-amd64 .
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C src/pubcraftgui build -tags webview -trimpath -o ../../build/pubcraftgui-linux-amd64 .
 linux-arm64:
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go -C src/pubcraftgui build -trimpath -o ../../build/pubcraftgui-linux-arm64 .
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go -C src/pubcraftgui build -tags webview -trimpath -o ../../build/pubcraftgui-linux-arm64 .
 
 # Native Linux/Windows packaging is also automated in release-build.yml.
 # Linux requires dpkg-deb and checksum-verified APPIMAGETOOL/APPIMAGE_RUNTIME.
@@ -138,7 +148,7 @@ pkg-fedora: $(BIN) $(GUI)
 
 pkg-windows:
 	@test -f build/pubcraft-windows-amd64.exe && ! test $(SRC) -nt build/pubcraft-windows-amd64.exe || { echo 'Rebuild the native Windows C binary first.'; exit 1; }
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go -C src/pubcraftgui build -trimpath -ldflags '-H=windowsgui' -o ../../build/pubcraftgui-windows-amd64.exe .
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go -C src/pubcraftgui build -tags webview -trimpath -ldflags '-H=windowsgui' -o ../../build/pubcraftgui-windows-amd64.exe .
 	python3 scripts/package_release.py windows
 
 dist: pkg-macos pkg-linux pkg-windows

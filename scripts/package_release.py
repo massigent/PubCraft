@@ -77,7 +77,9 @@ def linux_packages(tmp):
     deb_version = VERSION.replace("-", "~", 1)
     (pkg / "DEBIAN/control").write_text(
         f"Package: pubcraft\nVersion: {deb_version}\nSection: text\nPriority: optional\n"
-        "Architecture: amd64\nMaintainer: PubCraft Contributors\nDepends: zip, unzip\n"
+        "Architecture: amd64\nMaintainer: PubCraft Contributors\n"
+        "Depends: zip, unzip, xdg-utils, libgtk-3-0 | libgtk-3-0t64, "
+        "libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37\n"
         "Recommends: chromium\nHomepage: https://github.com/massigent/PubCraft\n"
         "Description: Local Markdown book editor and EPUB/print publisher\n",
         encoding="utf-8")
@@ -172,7 +174,7 @@ License:        {license_tag}
 URL:            https://github.com/massigent/PubCraft
 Source0:        %{{name}}-%{{version}}.tar.gz
 BuildArch:      x86_64
-Requires:       zip unzip
+Requires:       zip unzip xdg-utils gtk3 webkit2gtk4.1
 
 %description
 Local Markdown book editor and EPUB/print publisher

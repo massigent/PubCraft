@@ -21,22 +21,26 @@ jobs:
           go-version-file: .go-version
           cache-dependency-path: src/pubcraftgui/go.sum
       - name: Install build dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y musl-tools zip unzip squashfs-tools libglib2.0-0
+        run: sudo apt-get update -qq && sudo apt-get install -y musl-tools zip unzip squashfs-tools xvfb openbox xdotool libglib2.0-0 libgtk-3-0 libwebkit2gtk-4.1-0
       - name: Compile and test actual release binaries
         run: |
-          # CGO_ENABLED=0 applies ONLY to the release build: the GUI must be a
-          # fully static ELF (no musl PT_INTERP/DT_NEEDED). Go tests below run
-          # with the default environment because -race requires CGO.
+          # CGO_ENABLED=0 applies to the release build. The purego GUI uses the
+          # system loader for dlopen; Go tests below use the default environment
+          # because -race requires CGO.
           CGO_ENABLED=0 make all CC=musl-gcc CFLAGS='-std=c11 -Wall -Wextra -O2 -static'
           bash tests/test_cli.sh build/pubcraft
           go -C src/pubcraftgui test -race -count=1 ./...
+          go -C src/pubcraftgui test -tags webview -race -count=1 ./...
           go -C src/pubcraftgui vet ./...
+          go -C src/pubcraftgui vet -tags webview ./...
+          PUBCRAFT_NATIVE_SMOKE=1 xvfb-run -a sh -c 'set -e; openbox >/dev/null 2>&1 & sleep 1; for test in TestNativeDesktopWindowLoads TestNativeDesktopCleanCloseSkipsConfirmation TestNativeDesktopCloseConfirmation TestNativeDesktopBridgeLinksAndDownloads; do go -C src/pubcraftgui test -tags webview -run "^${test}$" -count=1 .; done'
           cp build/pubcraft build/pubcraft-linux-amd64
           cp build/pubcraftgui build/pubcraftgui-linux-amd64
           # Fail-closed portability guard BEFORE any smoke test or packaging:
-          # both Linux executables must be fully static ELF.
-          python3 tests/check_linux_static_elf.py --arch amd64 \
-            build/pubcraft-linux-amd64 build/pubcraftgui-linux-amd64
+          # Keep the CLI static. The GUI needs the system dynamic loader for purego
+          # dlopen, but must not link GTK/WebKit directly or it cannot fall back.
+          python3 tests/check_linux_static_elf.py --arch amd64 build/pubcraft-linux-amd64
+          python3 tests/check_linux_gui_elf.py --arch amd64 build/pubcraftgui-linux-amd64
           python3 scripts/smoke_release.py --cli build/pubcraft-linux-amd64 --gui build/pubcraftgui-linux-amd64
       - name: Download and verify packaging tools
         run: |
@@ -54,8 +58,8 @@ jobs:
           python3 tests/check_packages.py "build/PubCraft-$(cat VERSION)-linux-x64.tar.gz"
           mkdir "$RUNNER_TEMP/unpacked"
           tar -xzf "build/PubCraft-$(cat VERSION)-linux-x64.tar.gz" -C "$RUNNER_TEMP/unpacked"
-          python3 tests/check_linux_static_elf.py --arch amd64 \
-            "$RUNNER_TEMP/unpacked/pubcraft" "$RUNNER_TEMP/unpacked/pubcraftgui"
+          python3 tests/check_linux_static_elf.py --arch amd64 "$RUNNER_TEMP/unpacked/pubcraft"
+          python3 tests/check_linux_gui_elf.py --arch amd64 "$RUNNER_TEMP/unpacked/pubcraftgui"
           python3 scripts/smoke_release.py --cli "$RUNNER_TEMP/unpacked/pubcraft" --gui "$RUNNER_TEMP/unpacked/pubcraftgui"
           dpkg-deb --info "build/PubCraft-$(cat VERSION)-linux-amd64.deb"
           dpkg-deb -x "build/PubCraft-$(cat VERSION)-linux-amd64.deb" "$RUNNER_TEMP/deb"
@@ -102,7 +106,11 @@ jobs:
         run: |
           python scripts/check_release_version.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go -C src/pubcraftgui build -trimpath -ldflags '-H=windowsgui' -o ../../build/pubcraftgui-windows-amd64.exe .
+          go -C src/pubcraftgui build -tags webview -trimpath -ldflags '-H=windowsgui' -o ../../build/pubcraftgui-windows-amd64.exe .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go -C src/pubcraftgui test -tags webview -count=1 ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go -C src/pubcraftgui vet -tags webview ./...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/smoke_release.py --cli build/pubcraft-windows-amd64.exe --gui build/pubcraftgui-windows-amd64.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -222,7 +230,7 @@ jobs:
       image: fedora:41
     steps:
       - name: Install Fedora build prerequisites
-        run: dnf -y install git ca-certificates rpm-build gcc make python3 zip unzip cpio
+        run: dnf -y install git ca-certificates rpm-build gcc make python3 zip unzip cpio gtk3 webkit2gtk4.1
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -239,7 +247,7 @@ jobs:
           set -euo pipefail
           mkdir -p build
           cc -std=c11 -Wall -Wextra -O2 src/pubcraft.c -o build/pubcraft
-          CGO_ENABLED=0 go -C src/pubcraftgui build -trimpath -o ../../build/pubcraftgui .
+          CGO_ENABLED=0 go -C src/pubcraftgui build -tags webview -trimpath -o ../../build/pubcraftgui .
           python3 scripts/smoke_release.py --cli build/pubcraft --gui build/pubcraftgui
       - name: Package Fedora RPM and verify package contents
         run: |

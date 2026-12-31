@@ -23,11 +23,11 @@ PubCraft è gratuito e open source: editor locale nel browser, compilatore CLI i
 
 Release precedente (ripiego): [download e note beta 2](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.2).
 
-**Installazione Linux:** usa l'AppImage, il pacchetto Debian/Ubuntu o l'archivio portatile. **Fedora (.rpm):** `sudo dnf install ./PubCraft-1.0.0-beta.3-fedora-x86_64.rpm`.
+**Installazione Linux:** usa l'AppImage, il pacchetto Debian/Ubuntu o l'archivio portatile. La finestra nativa Linux usa GTK 3 e WebKitGTK 4.1 (o WebKitGTK 4.0/6.0 compatibile); se mancano, PubCraft avvisa e apre l'editor nel browser. **Fedora (.rpm):** `sudo dnf install ./PubCraft-1.0.0-beta.3-fedora-x86_64.rpm`.
 
 **Installazione Mac:** estrai il ZIP e trascina `PubCraft.app` in Applicazioni, oppure usa il DMG come prima. **Richiede macOS 13 Ventura o successivo; Rosetta non serve.** Launcher, compilatore, GUI e helper PDF contengono entrambi i tipi di processore. Chiudi la vecchia app prima di sostituirla.
 
-La beta 3 apre l'editor in una finestra macOS WebKit con un server GUI locale, senza aprire il browser all'avvio. La modifica riguarda solo il pacchetto app: la GUI Mac portatile e i flussi Linux/Windows mantengono il comportamento browser/headless esistente. La generazione PDF richiede ancora un renderer adatto configurato.
+Su Linux e Windows l'eseguibile GUI apre l'editor in una finestra WebKit/WebView2 con server locale. Linux carica GTK/WebKitGTK dinamicamente e ripiega sul browser con un avviso se il runtime non è disponibile; Windows richiede Microsoft Edge WebView2 Runtime e ripiega anch'esso con un avviso. Alla chiusura controlla lo stato live di modifiche non salvate dell'editor e chiede conferma prima di scartarle (se la pagina non risponde, chiede comunque per non rischiare perdite di dati); annullando, finestra e server restano aperti. I link esterni si aprono nel browser di sistema. Il launcher macOS e il relativo flusso dell'app non cambiano. La generazione PDF richiede ancora un renderer adatto configurato.
 
 > **Avviso sicurezza macOS (Gatekeeper / "Sposta nel Cestino"):**  
 > PubCraft è un progetto open source indipendente e gratuito con firma *ad-hoc*. Non disponendo di un certificato a pagamento Apple Developer ($99/anno) né di notarizzazione, al primo avvio macOS (in particolare su Sonoma e Sequoia) potrebbe bloccare l'applicazione mostrando l'avviso allarmante: *"PubCraft è danneggiato e non può essere aperto. Dovresti spostarlo nel Cestino."*  
@@ -127,7 +127,7 @@ Il browser viene servito da un processo locale, non da un servizio ospitato. Gli
 
 ## Compilazione e test
 
-Minimo sorgenti: `make`, compilatore C, Go 1.23+ e Python. Le release usano il Go fissato in `.go-version`; il packaging Universal richiede SDK/strumenti di firma macOS e Python 3.12+; il pacchetto Fedora RPM richiede `rpm-build` su Fedora (costruito nel container CI `fedora:41`).
+Minimo sorgenti: `make`, compilatore C, Go 1.27.1+ e Python. Le release usano il Go fissato in `.go-version`; le finestre Linux caricano GTK/WebKitGTK dinamicamente. La GUI dipende solo da libc e dal loader di sistema e non richiede header GTK né `pkg-config` per la compilazione; le release Linux ufficiali richiedono glibc 2.35 o superiore. Le finestre Windows usano il runtime WebView2 di sistema. Il packaging Universal richiede SDK/strumenti di firma macOS e Python 3.12+; il pacchetto Fedora RPM richiede `rpm-build` (costruito nel container CI `fedora:41`).
 
 ```sh
 make                       # sviluppo nativo, NON release Mac

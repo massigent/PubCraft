@@ -18,6 +18,7 @@ from macos_arch import architectures, require_universal
 from check_macos_universal import check_bundle, deployment_versions, smoke_launcher
 from check_release_version import validate
 from check_linux_static_elf import check_static
+from check_linux_gui_elf import check_gui
 
 
 def thin(cpu):
@@ -33,6 +34,32 @@ def fat(cpus):
         offset += len(data)
         slices += data
     return struct.pack(">II", 0xCAFEBABE, len(cpus)) + table + slices
+
+
+class LinuxGUIElfGuard(unittest.TestCase):
+    def guard(self, tmp, dynamic):
+        binary = Path(tmp) / 'gui'
+        binary.write_bytes(b'\x7fELF synthetic')
+        outputs = {
+            '-h': 'ELF Header:\n  Machine: Advanced Micro Devices X86-64\n',
+            '-l': 'Program Headers:\n  INTERP /lib64/ld-linux-x86-64.so.2\n',
+            '-d': dynamic,
+        }
+        with patch('check_linux_gui_elf.readelf', side_effect=lambda _p, flag: outputs[flag]):
+            return check_gui(binary, 'amd64')
+
+    def test_system_loader_and_libc_only_are_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dynamic = ('Dynamic Section:\n  NEEDED Shared library: [libc.so.6]\n'
+                       '  NEEDED Shared library: [libdl.so.2]\n')
+            self.assertIsNone(self.guard(tmp, dynamic))
+
+    def test_linked_webkit_dependency_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dynamic = ('Dynamic Section:\n  NEEDED Shared library: [libc.so.6]\n'
+                       '  NEEDED Shared library: [libwebkit2gtk-4.1.so.0]\n')
+            with self.assertRaises(SystemExit):
+                self.guard(tmp, dynamic)
 
 
 class LinuxStaticElfGuard(unittest.TestCase):

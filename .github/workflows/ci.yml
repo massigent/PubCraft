@@ -30,7 +30,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq build-essential zip unzip
+          sudo apt-get install -y -qq build-essential zip unzip xvfb openbox xdotool libgtk-3-0 libwebkit2gtk-4.1-0
 
       - name: Build CLI and GUI binaries
         run: |
@@ -40,3 +40,4 @@ jobs:
       - name: Run CLI and Go unit & race tests
         run: |
           make check
+          PUBCRAFT_NATIVE_SMOKE=1 xvfb-run -a sh -c 'set -e; openbox >/dev/null 2>&1 & sleep 1; for test in TestNativeDesktopWindowLoads TestNativeDesktopCleanCloseSkipsConfirmation TestNativeDesktopCloseConfirmation TestNativeDesktopBridgeLinksAndDownloads; do go -C src/pubcraftgui test -tags webview -run "^${test}$" -count=1 .; done'
