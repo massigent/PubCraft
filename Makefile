@@ -118,6 +118,7 @@ $(CHECKCORE): tests/check_core.c $(SRC) src/chapter_unicode_letters.h
 check: $(BIN) $(GUI) $(CHECKCORE)
 	./$(CHECKCORE)
 	bash tests/test_cli.sh $(BIN)
+	go -C third_party/glaze test -count=1 ./core
 	go -C src/pubcraftgui test -race -count=1 -v .
 	go -C src/pubcraftgui test -tags webview -race -count=1 .
 	go -C src/pubcraftgui vet -tags webview ./...

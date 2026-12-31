@@ -31,3 +31,14 @@ PubCraft; upstream tests, demos and assets are omitted. Changes from v0.0.88:
   `web-process-terminated` signal, so a host with a close veto can stop
   waiting for JavaScript after the renderer dies and allow the window to
   close.
+
+- Linux stack selection prefers GTK3 + WebKitGTK 4.1/4.0
+  (`libgtk-3.so.0` with `libwebkit2gtk-4.1.so.0` or
+  `libwebkit2gtk-4.0.so.37`). GTK4 + WebKitGTK 6.0 (`libgtk-4.so.1` with
+  `libwebkitgtk-6.0.so.4`) is loaded only when the GTK3 WebKitGTK library is
+  absent, so GTK3 and GTK4 are never mixed in one process. The probe order and
+  fallback are covered by `core/webview_linux_stack_test.go`.
+- On the GTK4 fallback, PubCraft's host relies on `zenity`, `kdialog` or
+  `xmessage` for the unsaved-changes close confirmation. Before creating the
+  window it checks that a helper is available; if none is found it falls back
+  to the browser instead of losing reliable close confirmation.

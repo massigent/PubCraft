@@ -250,8 +250,7 @@ type Options struct {
 	// 2.42 or later), which alone keeps timers at full speed but not
 	// requestAnimationFrame. With Hidden, the window is also mapped without
 	// appearing on screen, so the page is visible to WebKit: an offscreen
-	// window on GTK3, which the first such web view in a process therefore
-	// prefers when both stacks are installed, and otherwise (GTK4, or
+	// window when the preferred GTK3 stack is in use, and otherwise (GTK4, or
 	// WebKitGTK 2.48.0 to 2.48.3, which crash in an offscreen window) a fully
 	// transparent, undecorated, click-through window that is never presented
 	// or focused. On GTK4 that window can still take focus and appear in the

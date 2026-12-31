@@ -3,8 +3,8 @@
 // This reimplements webview's GTK/WebKitGTK backend (gtk_webkitgtk.hh + the
 // linux compat headers) by dlopen/dlsym-ing the system GTK and WebKitGTK shared
 // objects directly, so glaze needs no cgo and no bundled libwebview.so on Linux.
-// Detects the runtime stack: GTK4 + webkitgtk-6.0 when present, else GTK3 +
-// webkit2gtk-4.1 (falling back to -4.0).
+// Prefers GTK3 + webkit2gtk-4.1/4.0 and uses GTK4 + webkitgtk-6.0 only when
+// the GTK3 stack is not installed.
 
 package core
 
@@ -219,47 +219,67 @@ func openFirst(names ...string) (uintptr, error) {
 // stack was loaded, so the other one may still be tried.
 var errNoWebKit = errors.New("webview: WebKitGTK not found")
 
-// loadGTK4Stack loads GTK4 + webkitgtk-6.0, probing webkit first so that
-// libgtk-4 is loaded only when its webkit is present.
-func loadGTK4Stack() (gtk, webkit, jsc uintptr, err error) {
-	webkit, err = openFirst("libwebkitgtk-6.0.so.4")
-	if err != nil {
-		return 0, 0, 0, fmt.Errorf("%w: %w", errNoWebKit, err)
-	}
-	gtk4 = true
-	gtk, err = openFirst("libgtk-4.so.1")
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	jsc, err = openFirst("libjavascriptcoregtk-6.0.so.1")
-	return gtk, webkit, jsc, err
+type stackOpener func(names ...string) (uintptr, error)
+
+type linuxStackChoice struct {
+	gtk, webkit, jsc uintptr
+	gtk4             bool
 }
 
-// loadGTK3Stack loads GTK3 + webkit2gtk-4.1 (or 4.0), probing webkit first so
-// that libgtk-3 is loaded only when its webkit is present.
-func loadGTK3Stack() (gtk, webkit, jsc uintptr, err error) {
-	webkit, err = openFirst("libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.0.so.37")
+// loadGTK4StackWith loads GTK4 + webkitgtk-6.0, probing webkit first so that
+// libgtk-4 is loaded only when its webkit is present. It has no side effects on
+// failed probes, so a GTK3 selection never pulls GTK4 into the process.
+func loadGTK4StackWith(open stackOpener) (linuxStackChoice, error) {
+	webkit, err := open("libwebkitgtk-6.0.so.4")
 	if err != nil {
-		return 0, 0, 0, fmt.Errorf("%w: %w", errNoWebKit, err)
+		return linuxStackChoice{}, fmt.Errorf("%w: %w", errNoWebKit, err)
 	}
-	gtk, err = openFirst("libgtk-3.so.0")
+	gtk, err := open("libgtk-4.so.1")
 	if err != nil {
-		return 0, 0, 0, err
+		return linuxStackChoice{}, err
 	}
-	jsc, err = openFirst("libjavascriptcoregtk-4.1.so.0", "libjavascriptcoregtk-4.0.so.18")
-	return gtk, webkit, jsc, err
+	jsc, err := open("libjavascriptcoregtk-6.0.so.1")
+	if err != nil {
+		return linuxStackChoice{}, err
+	}
+	return linuxStackChoice{gtk: gtk, webkit: webkit, jsc: jsc, gtk4: true}, nil
+}
+
+// loadGTK3StackWith loads GTK3 + webkit2gtk-4.1 (or 4.0), probing webkit first
+// so that libgtk-3 is loaded only when its webkit is present.
+func loadGTK3StackWith(open stackOpener) (linuxStackChoice, error) {
+	webkit, err := open("libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.0.so.37")
+	if err != nil {
+		return linuxStackChoice{}, fmt.Errorf("%w: %w", errNoWebKit, err)
+	}
+	gtk, err := open("libgtk-3.so.0")
+	if err != nil {
+		return linuxStackChoice{}, err
+	}
+	jsc, err := open("libjavascriptcoregtk-4.1.so.0", "libjavascriptcoregtk-4.0.so.18")
+	if err != nil {
+		return linuxStackChoice{}, err
+	}
+	return linuxStackChoice{gtk: gtk, webkit: webkit, jsc: jsc, gtk4: false}, nil
+}
+
+// chooseLinuxStack always tries GTK3 + WebKitGTK 4.1/4.0 first, even when
+// GTK4 + WebKitGTK 6.0 is also installed, because GTK3 is the tested stack and
+// provides a reliable native close-confirmation dialog. GTK4 is used only when
+// the GTK3 stack is absent (its webkit probe fails before loading anything).
+func chooseLinuxStack(open stackOpener) (linuxStackChoice, error) {
+	choice, err := loadGTK3StackWith(open)
+	if errors.Is(err, errNoWebKit) {
+		return loadGTK4StackWith(open)
+	}
+	return choice, err
 }
 
 // Init loads the system GTK + WebKitGTK libraries and resolves all symbols.
 // Safe to call multiple times; New calls it.
 func Init() error { return ensureInit() }
 
-func ensureInit() error { return ensureInitPreferring(false) }
-
-// ensureInitPreferring is ensureInit with a stack preference that only the
-// first call in the process can act on: preferGTK3 tries GTK3 +
-// webkit2gtk-4.x before GTK4 + webkitgtk-6.0 (see Options.DisableThrottling).
-func ensureInitPreferring(preferGTK3 bool) error {
+func ensureInit() error {
 	initOnce.Do(func() {
 		glib, err := openFirst("libglib-2.0.so.0")
 		if err != nil {
@@ -271,29 +291,19 @@ func ensureInitPreferring(preferGTK3 bool) error {
 			initErr = err
 			return
 		}
-		// Prefer the GTK4 + webkitgtk-6.0 stack; fall back to GTK3 + webkit2gtk-4.x.
-		//
-		// The deciding probe is the webkit library, NOT libgtk-4. A GTK3 desktop
-		// commonly also has libgtk-4 installed (for newer apps), and dlopen-ing
-		// both GTK3 and GTK4 into the same process corrupts the GObject type
-		// system and crashes gtk_init ("cannot register existing type
-		// 'GdkDisplayManager'"). So load libgtk-4 only when webkitgtk-6.0 is
-		// actually present -- otherwise GTK4 never enters the process. The same
-		// holds the other way round when preferGTK3 probes webkit2gtk first: a
-		// failed dlopen leaves nothing loaded.
-		var gtk, webkit, jsc uintptr
-		first, second := loadGTK4Stack, loadGTK3Stack
-		if preferGTK3 {
-			first, second = loadGTK3Stack, loadGTK4Stack
-		}
-		gtk, webkit, jsc, err = first()
-		if errors.Is(err, errNoWebKit) {
-			gtk, webkit, jsc, err = second()
-		}
+		// The deciding probe is the webkit library, NOT libgtk-4/libgtk-3. A
+		// GTK3 desktop commonly also has libgtk-4 installed (for newer apps),
+		// and dlopen-ing both GTK3 and GTK4 into the same process corrupts the
+		// GObject type system and crashes gtk_init ("cannot register existing
+		// type 'GdkDisplayManager'"). Probing webkit first leaves nothing
+		// loaded on a failed stack probe.
+		choice, err := chooseLinuxStack(openFirst)
 		if err != nil {
 			initErr = err
 			return
 		}
+		gtk, webkit, jsc := choice.gtk, choice.webkit, choice.jsc
+		gtk4 = choice.gtk4
 
 		gtkLib, glibLib, gobjectLib, webkitLib = gtk, glib, gobject, webkit
 
@@ -982,7 +992,7 @@ func NewWithOptions(opts Options) (WebView, error) {
 			return nil, err
 		}
 	}
-	err = ensureInitPreferring(opts.Hidden && opts.DisableThrottling)
+	err = ensureInit()
 	if err != nil {
 		return nil, err
 	}

@@ -114,6 +114,12 @@ func newLinuxDesktopWindowWithOptions(appURL string, opts linuxDesktopWindowOpti
 		queryTimeout:  opts.queryTimeout,
 		promptTimeout: opts.promptTimeout,
 	})
+	if err := glaze.Init(); err != nil {
+		return nil, err
+	}
+	if !linuxCloseConfirmationAvailable() {
+		return nil, errors.New("finestra nativa GTK4 senza strumento di conferma chiusura (zenity, kdialog o xmessage): uso il browser")
+	}
 	w, err = glaze.NewWithOptions(glaze.Options{
 		NoBridge:        true,
 		HideUntilLoaded: true,

@@ -15,9 +15,11 @@ import (
 // The close confirmation is a native dialog with a non-destructive default:
 // "Resta aperta" is focused/selected by default and only an explicit
 // "Chiudi comunque" allows discarding unsaved text. GTK3 is used directly
-// through purego because GTK3 is the stack loaded by glaze on systems without
-// WebKitGTK 6.0. GTK4 (or a missing symbol) falls back to common desktop
-// dialog tools; without any tool the window stays open.
+// through purego and is the preferred stack; GTK4 is loaded only when the GTK3
+// stack is absent. On GTK4 (or if a GTK3 dialog symbol is missing) the
+// confirmation falls back to common desktop dialog tools. If GTK4 has no such
+// tool the confirmation cannot be shown reliably, so the native window falls
+// back to the browser instead.
 
 type linuxCloseDialogRequest struct {
 	token  int64
@@ -203,9 +205,45 @@ func defaultLinuxShowCloseConfirmation(token int64, parent uintptr, message stri
 	f.windowPresent(dialog)
 }
 
+var (
+	linuxCloseDialogLookPath = exec.LookPath
+	linuxGTK4RuntimeForClose = linuxGTK4Runtime
+)
+
+func linuxExternalCloseDialogAvailable() bool {
+	for _, name := range []string{"zenity", "kdialog", "xmessage"} {
+		if _, err := linuxCloseDialogLookPath(name); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// linuxCloseConfirmationAvailable reports whether the dirty-close prompt can
+// be shown reliably with the selected GTK stack. GTK3 uses the native dialog
+// (or an external tool if a symbol is missing); GTK4 has no native dialog in
+// this backend and needs zenity, kdialog or xmessage.
+func linuxCloseConfirmationAvailable() bool {
+	gtk4 := linuxGTK4RuntimeForClose()
+	dialogAvailable := false
+	if !gtk4 {
+		if f := linuxDialogFuncs(); f.err == nil && f.newDialog != nil {
+			dialogAvailable = true
+		}
+	}
+	return linuxCloseConfirmationReliable(gtk4, dialogAvailable, linuxExternalCloseDialogAvailable())
+}
+
+func linuxCloseConfirmationReliable(gtk4, dialogAvailable, externalAvailable bool) bool {
+	if gtk4 {
+		return externalAvailable
+	}
+	return dialogAvailable || externalAvailable
+}
+
 func linuxShowCloseConfirmationExternal(message string, done func(bool)) {
 	title := "PubCraft — conferma chiusura"
-	if path, err := exec.LookPath("zenity"); err == nil {
+	if path, err := linuxCloseDialogLookPath("zenity"); err == nil {
 		go func() {
 			cmd := exec.Command(path, "--question", "--title", title, "--text", message,
 				"--ok-label", "Chiudi comunque", "--cancel-label", "Resta aperta", "--default-cancel")
@@ -213,7 +251,7 @@ func linuxShowCloseConfirmationExternal(message string, done func(bool)) {
 		}()
 		return
 	}
-	if path, err := exec.LookPath("kdialog"); err == nil {
+	if path, err := linuxCloseDialogLookPath("kdialog"); err == nil {
 		go func() {
 			cmd := exec.Command(path, "--warningyesno", "--title", title,
 				"--yes-label", "Chiudi comunque", "--no-label", "Resta aperta", "--default", "no", message)
@@ -221,7 +259,7 @@ func linuxShowCloseConfirmationExternal(message string, done func(bool)) {
 		}()
 		return
 	}
-	if path, err := exec.LookPath("xmessage"); err == nil {
+	if path, err := linuxCloseDialogLookPath("xmessage"); err == nil {
 		go func() {
 			cmd := exec.Command(path, "-center", "-title", title,
 				"-buttons", "Resta aperta:101,Chiudi comunque:102", "-default", "Resta aperta", message)

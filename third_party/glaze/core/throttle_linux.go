@@ -12,8 +12,8 @@ import (
 // drop to about one a second, requestAnimationFrame and CSS animations stop,
 // and the viewport collapses. Turning off its hidden-page features restores
 // the timers but nothing else, so a Hidden view also needs a window that is
-// mapped yet never on screen: a GtkOffscreenWindow on GTK3 (which is why a
-// Hidden view with DisableThrottling prefers the GTK3 stack), or otherwise
+// mapped yet never on screen: a GtkOffscreenWindow on GTK3 (the preferred
+// stack; GTK4 is used only when GTK3 is not installed), or otherwise
 // a fully transparent, undecorated, click-through window that is never
 // presented. GTK4 has no offscreen window, and WebKitGTK 2.48.0 to 2.48.3
 // crash mapping a web view in one: they look up the monitor of the
