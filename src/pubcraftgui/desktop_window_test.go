@@ -45,6 +45,67 @@ func TestExternalDesktopURL(t *testing.T) {
 	}
 }
 
+func TestDesktopWindowOrigin(t *testing.T) {
+	origin, err := desktopWindowOrigin("http://127.0.0.1:4567")
+	if err != nil || origin != "http://127.0.0.1:4567" {
+		t.Fatalf("origin = %q, %v", origin, err)
+	}
+	if got := desktopEditorURL("http://127.0.0.1:4567/watch"); got != "http://127.0.0.1:4567/" {
+		t.Fatalf("editor URL = %q", got)
+	}
+	for _, raw := range []string{
+		"https://127.0.0.1:4567",
+		"http://localhost:4567",
+		"http://127.0.0.2:4567",
+		"http://127.0.0.1",
+		"http://127.0.0.1:4567/path",
+		"http://user@127.0.0.1:4567",
+		"file:///tmp/book",
+	} {
+		if _, err := desktopWindowOrigin(raw); err == nil {
+			t.Errorf("desktopWindowOrigin(%q) accepted", raw)
+		}
+	}
+}
+
+func TestAllowedDesktopBrowserURL(t *testing.T) {
+	app := "http://127.0.0.1:4567"
+	for _, tc := range []struct {
+		name string
+		url  string
+		want bool
+	}{
+		{"external https", "https://example.invalid/path", true},
+		{"external http", "http://example.invalid/path", true},
+		{"other local port", "http://127.0.0.1:4568/", true},
+		{"mailto", "mailto:editor@example.invalid", true},
+		{"local watch", app + "/watch", true},
+		{"relative watch", "/watch", true},
+		{"viewprint root", app + "/api/viewprint/", true},
+		{"viewprint resource", app + "/api/viewprint/style.css", true},
+		{"watch pdf", app + "/api/watch/pdf", true},
+		{"watch pdf query", app + "/api/watch/pdf?auto=1", true},
+		{"same origin state", app + "/api/state", false},
+		{"same origin root", app + "/", false},
+		{"same origin watch sibling", app + "/watch/extra", false},
+		{"same origin userinfo", "http://user@127.0.0.1:4567/watch", false},
+		{"file", "file:///etc/passwd", false},
+		{"data", "data:text/html,hi", false},
+		{"javascript", "javascript:alert(1)", false},
+		{"about", "about:blank", false},
+		{"relative api", "/api/state", false},
+		{"scheme relative", "//example.invalid/x", false},
+		{"empty mailto", "mailto:", false},
+		{"invalid", "http://[::1", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := allowedDesktopBrowserURL(tc.url, app); got != tc.want {
+				t.Fatalf("allowedDesktopBrowserURL(%q) = %v, want %v", tc.url, got, tc.want)
+			}
+		})
+	}
+}
+
 // This checks an already-existing name, not atomic protection against a racing
 // writer. The embedded window remains disabled until that race is resolved.
 func TestDesktopDownloadTargetExistingName(t *testing.T) {

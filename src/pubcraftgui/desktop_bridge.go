@@ -1,4 +1,4 @@
-//go:build webview && (linux || windows)
+//go:build webview && windows
 
 package main
 

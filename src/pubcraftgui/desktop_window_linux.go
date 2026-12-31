@@ -21,34 +21,30 @@ func nativeDesktopSafetyWarning() string {
 }
 
 func newLinuxDesktopWindow(appURL string, onCloseDecision func(bool)) (glaze.WebView, func(), func(), error) {
+	origin, err := desktopWindowOrigin(appURL)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	_ = onCloseDecision // step one has no save-aware close decision; the close is vetoed
 	var w glaze.WebView
-	var closeHandler *linuxGTKCloseHandler
-	flow := newDesktopCloseFlow(desktopCloseFlowOptions{
-		query: func(token int64) {
-			w.Dispatch(func() { w.Eval(desktopCloseStateScript(token)) })
-		},
-		prompt: func(token int64) {
-			w.Dispatch(func() { w.Eval(desktopClosePromptScript(token)) })
-		},
-		terminate: func() {
-			if closeHandler != nil {
-				closeHandler.terminate()
-			} else if w != nil {
-				w.Terminate()
-			}
-		},
-		onDecision: onCloseDecision,
-	})
-	w, err := glaze.NewWithOptions(glaze.Options{
+	w, err = glaze.NewWithOptions(glaze.Options{
+		NoBridge:        true,
 		HideUntilLoaded: true,
-		OnNewWindow: func(target string) {
-			if externalDesktopURL(target, appURL) {
+		NavigationPolicy: &glaze.NavigationPolicy{
+			Origin:        origin,
+			InitialURL:    origin + "/",
+			FramePrefixes: []string{"/api/publication-preview/"},
+			OnExternalRequest: func(target string) bool {
+				if !allowedDesktopBrowserURL(target, origin) {
+					return false
+				}
 				go func() {
 					if err := openPath(target); err != nil {
 						fmt.Fprintf(os.Stderr, "Avviso: impossibile aprire il collegamento esterno: %v\n", err)
 					}
 				}()
-			}
+				return true
+			},
 		},
 		// No OnDownload: glaze cancels WebKit downloads rather than using its
 		// overwrite-enabled destination callback. A safe browser export path
@@ -57,20 +53,14 @@ func newLinuxDesktopWindow(appURL string, onCloseDecision func(bool)) (glaze.Web
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	closeHandler, err = attachLinuxGTKCloseHandler(w, flow)
+	closeHandler, err := attachLinuxGTKCloseHandler(w)
 	if err != nil {
-		w.Destroy()
-		return nil, nil, nil, err
-	}
-	if err := bindDesktopBridge(w, appURL, flow); err != nil {
-		closeHandler.markAllowed()
 		w.Destroy()
 		return nil, nil, nil, err
 	}
 	w.SetTitle("PubCraft")
 	w.SetSize(1200, 800, glaze.HintNone)
-	w.Init(desktopBridgeInitScript)
-	requestClose := func() { flow.Requested() }
+	requestClose := func() { closeHandler.request(w) }
 	cleanup := func() { closeHandler.markAllowed() }
 	return w, requestClose, cleanup, nil
 }
@@ -97,7 +87,7 @@ func serveApplication(server *http.Server, listener net.Listener, appURL string,
 		w.Terminate()
 		served <- err
 	}()
-	w.Navigate(appURL)
+	w.Navigate(desktopEditorURL(appURL))
 	w.Run()
 	shutdown()
 	err = <-served

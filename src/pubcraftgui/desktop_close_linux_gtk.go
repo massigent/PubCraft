@@ -12,16 +12,19 @@ import (
 )
 
 // linuxGTKCloseHandler connects a delete-event (GTK3) or close-request (GTK4)
-// handler to the window glaze owns. Upstream glaze does not expose a close veto,
-// so the small amount of GTK ABI glue lives here instead of in a patched module.
+// handler to the window glaze owns. Without the JS-to-Go bridge the process
+// cannot know whether every draft is saved, so step one always vetoes a user
+// close and keeps the window open. The proper save-aware close protocol is
+// step two; this conservative veto must not be confused with it.
+//
 // No GTK/WebKit headers or pkg-config metadata are needed: the symbols are
 // already loaded globally by glaze and resolved with purego.
 
 type linuxGTKCloseHandler struct {
-	id      uintptr
-	flow    *desktopCloseFlow
-	stop    func()
-	allowed atomic.Bool
+	id          uintptr
+	window      uintptr
+	closeWindow func(uintptr)
+	allowed     atomic.Bool
 }
 
 var (
@@ -45,20 +48,22 @@ func linuxGTKCloseRequested(data uintptr) uintptr {
 	if handler.allowed.Load() {
 		return 0
 	}
-	handler.flow.Requested()
-	return 1
-}
-
-func (h *linuxGTKCloseHandler) terminate() {
-	h.allowed.Store(true)
-	if h.stop != nil {
-		h.stop()
-	}
+	return 1 // veto: keep the editor open while saved state is unknown
 }
 
 func (h *linuxGTKCloseHandler) markAllowed() {
 	h.allowed.Store(true)
 	linuxGTKCloseHandlers.Delete(h.id)
+}
+
+// request asks GTK to run its ordinary close path, so a test/signal exercises
+// the same veto as the window close button or Alt+F4.
+func (h *linuxGTKCloseHandler) request(w glaze.WebView) {
+	w.Dispatch(func() {
+		if h.window != 0 && h.closeWindow != nil {
+			h.closeWindow(h.window)
+		}
+	})
 }
 
 func linuxResolveSymbol(name string) (uintptr, error) {
@@ -72,7 +77,7 @@ func linuxResolveSymbol(name string) (uintptr, error) {
 	return symbol, nil
 }
 
-func attachLinuxGTKCloseHandler(w glaze.WebView, flow *desktopCloseFlow) (*linuxGTKCloseHandler, error) {
+func attachLinuxGTKCloseHandler(w glaze.WebView) (*linuxGTKCloseHandler, error) {
 	window := uintptr(w.Window())
 	if window == 0 {
 		return nil, fmt.Errorf("finestra GTK non disponibile")
@@ -84,14 +89,21 @@ func attachLinuxGTKCloseHandler(w glaze.WebView, flow *desktopCloseFlow) (*linux
 	}
 	purego.RegisterFunc(&connect, symbol)
 
+	closeSymbol, err := linuxResolveSymbol("gtk_window_close")
+	if err != nil {
+		return nil, err
+	}
+	var closeWindow func(uintptr)
+	purego.RegisterFunc(&closeWindow, closeSymbol)
+
 	gtk4 := false
 	if symbol, err := purego.Dlsym(purego.RTLD_DEFAULT, "gtk_window_set_child"); err == nil && symbol != 0 {
 		gtk4 = true
 	}
 	handler := &linuxGTKCloseHandler{
-		id:   linuxGTKNextID.Add(1),
-		flow: flow,
-		stop: w.Terminate,
+		id:          linuxGTKNextID.Add(1),
+		window:      window,
+		closeWindow: closeWindow,
 	}
 	linuxGTKCloseHandlers.Store(handler.id, handler)
 	var signal string

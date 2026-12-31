@@ -126,6 +126,71 @@ func serveBrowser(server *http.Server, listener net.Listener, targetURL string, 
 	return server.Serve(listener)
 }
 
+// desktopWindowOrigin extracts the exact loopback origin of the editor. The
+// native window only trusts http://127.0.0.1:<port>, never another loopback
+// spelling or an explicit port:0.
+func desktopWindowOrigin(appURL string) (string, error) {
+	u, err := url.Parse(appURL)
+	if err != nil {
+		return "", fmt.Errorf("URL applicazione non valido: %w", err)
+	}
+	if u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.User != nil ||
+		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("origine applicazione non consentita: %q", appURL)
+	}
+	return "http://" + u.Host, nil
+}
+
+func desktopEditorURL(appURL string) string {
+	u, err := url.Parse(appURL)
+	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.User != nil {
+		return appURL
+	}
+	return "http://" + u.Host + "/"
+}
+
+// allowedDesktopBrowserURL is the explicit allowlist for native-window link
+// and popup requests handed to the system browser: http(s), mailto, and the
+// three local browser routes. Other same-origin API/static paths are not
+// allowed to escape into the browser from page content.
+func allowedDesktopBrowserURL(candidate, appURL string) bool {
+	app, err := url.Parse(appURL)
+	if err != nil || app.Scheme == "" || app.Host == "" {
+		return false
+	}
+	u, err := url.Parse(candidate)
+	if err != nil {
+		return false
+	}
+	if !u.IsAbs() {
+		if !strings.HasPrefix(candidate, "/") || strings.HasPrefix(candidate, "//") {
+			return false
+		}
+		u = app.ResolveReference(u)
+	}
+	switch u.Scheme {
+	case "mailto":
+		return u.Opaque != "" || u.Path != ""
+	case "http", "https":
+		if u.Host == "" {
+			return false
+		}
+		if strings.EqualFold(u.Scheme, app.Scheme) && strings.EqualFold(u.Host, app.Host) {
+			if u.User != nil {
+				return false
+			}
+			switch u.Path {
+			case "/watch", "/api/watch/pdf":
+				return true
+			}
+			return u.Path == "/api/viewprint/" || strings.HasPrefix(u.Path, "/api/viewprint/")
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 func externalDesktopURL(candidate, appURL string) bool {
 	u, err := url.Parse(candidate)
 	if err != nil {

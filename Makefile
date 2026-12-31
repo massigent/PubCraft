@@ -22,6 +22,7 @@ GUI_BUILD_ENV := CGO_ENABLED=0
 endif
 GUISRC := $(wildcard src/pubcraftgui/*.go) src/pubcraftgui/go.mod src/pubcraftgui/go.sum
 GUIWEB := $(shell find src/pubcraftgui/web -type f)
+GLAZEFORK := $(shell find third_party/glaze -type f)
 FONTFILES := $(shell find fonts -type f)
 THIRDPARTY := $(shell find third-party-licenses -type f)
 HTML2PDF := build/pubcraft-html2pdf
@@ -44,7 +45,7 @@ $(BIN): $(SRC) src/chapter_unicode_letters.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ $<
 
-$(GUI): $(GUISRC) $(GUIWEB)
+$(GUI): $(GUISRC) $(GUIWEB) $(GLAZEFORK)
 	@mkdir -p build
 	$(GUI_BUILD_ENV) go -C src/pubcraftgui build $(GUI_TAGS) -trimpath -ldflags '$(GUI_BUILD_LDFLAGS)' -o ../../$(GUI) .
 
