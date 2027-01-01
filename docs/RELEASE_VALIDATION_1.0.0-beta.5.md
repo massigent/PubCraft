@@ -1,0 +1,34 @@
+# Release validation — 1.0.0-beta.5
+
+Prepared for source version `1.0.0-beta.5`, installer build number `13`. This is a preparation record, not evidence of publication. Release assets, tag, CI results and artifact digests have not been established here.
+
+## Source and version
+
+- Version: `1.0.0-beta.5`; installer build number: `13`.
+- Release commit and tag: **PENDING** (not created; no commit or tag was made for this preparation).
+- `python3 scripts/check_release_version.py` — **PASSED**: release version markers match `VERSION` and `BUILD_NUMBER`.
+- `git diff --check` — **PASSED**.
+
+## Local checks
+
+- `python3 -m unittest discover -s tests -p test_release_guards.py` — **PASSED**: 32 tests.
+- `make check` — **PASSED** (Linux x86_64, Go 1.27.3).
+- `go -C src/pubcraftgui vet ./...` and `go -C src/pubcraftgui vet -tags webview ./...` — **PASSED**.
+- JavaScript syntax checks — **PASSED**.
+- Browser/CDP suite (`npm test`, headless Chromium 156) — **PASSED**.
+- Linux native-window tests, including preview-link and dead-web-process/other-tab draft scenarios — **PENDING**.
+- Native Linux, Windows and macOS build/package checks — **PENDING**.
+
+## Artifact and platform validation
+
+- Release CI and native Linux/Windows/macOS test jobs against the candidate artifacts — **PENDING**.
+- macOS Universal 2 architecture, macOS 13 minimum, executable hashes, package contents and signatures — **PENDING**. macOS builds are expected to be ad-hoc signed, not Developer ID signed or notarized; this is not a claim that beta.5 artifacts have been built or inspected.
+- Manual macOS GUI checklist — **PENDING / NOT DONE**.
+- Windows uses the browser; no native Windows window is claimed.
+- Downloaded assets, SHA-256 checksums and remote digest comparison — **PENDING**.
+- Publication/tag status — **PENDING**; no release has been published as part of this task.
+
+## Changes prepared
+
+- Internal refactoring split the Go GUI `main.go`, shared editor `app.js` and C CLI `pubcraft.c` into focused files, with no intended behaviour change.
+- In the Linux native window, `target="_blank"` preview links now open, and a dead web process no longer closes the window without confirmation when other tabs have unsaved drafts.

@@ -1,7 +1,9 @@
 # Linux and Windows desktop windows
 
-The **1.0.0-beta.4 release** enables the **Linux** native window for GUI
-builds that use the `webview` tag (`make all` on Linux does). Windows opens the
+The **1.0.0-beta.5 release** continues to enable the **Linux** native window for GUI
+builds that use the `webview` tag (`make all` on Linux does). Beta.5 also fixes
+`target="_blank"` preview links and requires confirmation before a dead web
+process can close the window while other tabs have unsaved drafts. Windows opens the
 editor in the browser: the native **Windows** window remains disabled and uses
 the browser with a warning. The macOS native window, launcher, package and
 CLI/MCP paths are unchanged from beta.3, but the shared web editor

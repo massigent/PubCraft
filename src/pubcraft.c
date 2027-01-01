@@ -42,7 +42,7 @@
 #include <windows.h>
 #endif
 
-#define VERSION "1.0.0-beta.4"
+#define VERSION "1.0.0-beta.5"
 #include "cli/01-base.inc"
 #include "cli/02-pdf-plist.inc"
 #include "cli/03-model.inc"
