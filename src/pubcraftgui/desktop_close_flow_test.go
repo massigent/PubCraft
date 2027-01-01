@@ -282,6 +282,12 @@ func TestDesktopClosePromptMessagesAreExplicitAndDefaultSafe(t *testing.T) {
 			t.Fatalf("timeout prompt missing %q: %s", want, timeout)
 		}
 	}
+	gone := desktopClosePromptMessage(desktopClosePrompt{RendererGone: true, Reasons: []string{"other-client:chapter"}})
+	for _, want := range []string{"non funziona più", "modifiche non salvate", "Motivo: other-client:chapter", "PubCraft", "altre schede", "salvare", "Salvale prima", "Resta aperta", "Chiudi comunque"} {
+		if !strings.Contains(gone, want) {
+			t.Fatalf("renderer-gone prompt missing %q: %s", want, gone)
+		}
+	}
 }
 
 func TestDesktopCloseScriptsAskTheLivePage(t *testing.T) {
@@ -430,5 +436,306 @@ func TestDesktopCloseFlowPromptTimeoutCancelsDialogAndIgnoresLateConfirm(t *test
 	case <-terminated:
 	case <-time.After(time.Second):
 		t.Fatal("fresh clean retry did not close")
+	}
+}
+
+func TestDesktopCloseFlowDeadRendererWithDraftsPromptsAndConfirmCloses(t *testing.T) {
+	var queries atomic.Int32
+	var unfreezes atomic.Int32
+	prompts := make(chan int64, 1)
+	promptDetails := make(chan desktopClosePrompt, 1)
+	terminated := make(chan struct{}, 1)
+	excludes := make(chan string, 1)
+	var flow *desktopCloseFlow
+	flow = newDesktopCloseFlow(desktopCloseFlowOptions{
+		query:        func(int64) { queries.Add(1) },
+		unfreeze:     func(int64) { unfreezes.Add(1) },
+		promptDetail: func(token int64, p desktopClosePrompt) { prompts <- token; promptDetails <- p },
+		otherDrafts: func(excludeClientID string) []string {
+			if !flow.RendererDead() {
+				t.Error("otherDrafts called without dead renderer")
+			}
+			excludes <- excludeClientID
+			return []string{"other-client:chapter"}
+		},
+		terminate:     func() { terminated <- struct{}{} },
+		queryTimeout:  time.Minute,
+		promptTimeout: time.Minute,
+	})
+	flow.RendererGone() // idle: unchanged, no terminal action
+	flow.Requested()
+	select {
+	case got := <-excludes:
+		if got != "" {
+			t.Fatalf("dead renderer excluded client id = %q, want empty", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("otherDrafts was not called")
+	}
+	var token int64
+	select {
+	case token = <-prompts:
+	case <-time.After(time.Second):
+		t.Fatal("dead renderer with drafts did not prompt")
+	}
+	// A second request while the confirmation is open must not replace it.
+	flow.Requested()
+	select {
+	case <-prompts:
+		t.Fatal("second request replaced the open confirmation")
+	default:
+	}
+	prompt := <-promptDetails
+	if !prompt.RendererGone {
+		t.Fatal("dead-renderer prompt must be flagged RendererGone")
+	}
+	if len(prompt.Reasons) != 1 || prompt.Reasons[0] != "other-client:chapter" {
+		t.Fatalf("prompt reasons = %v", prompt.Reasons)
+	}
+	select {
+	case <-terminated:
+		t.Fatal("dead renderer with drafts closed before confirmation")
+	default:
+	}
+	if queries.Load() != 0 || unfreezes.Load() != 0 {
+		t.Fatalf("dead renderer queried/unfroze page: queries=%d unfreezes=%d", queries.Load(), unfreezes.Load())
+	}
+	flow.Decision(token, true)
+	select {
+	case <-terminated:
+	case <-time.After(time.Second):
+		t.Fatal("confirmed dead-renderer close did not terminate")
+	}
+}
+
+func TestDesktopCloseFlowDeadRendererWithDraftsDeclineRetriesAndTimeoutRetries(t *testing.T) {
+	prompts := make(chan int64, 3)
+	decisions := make(chan bool, 3)
+	terminated := make(chan struct{}, 2)
+	flow := newDesktopCloseFlow(desktopCloseFlowOptions{
+		promptDetail: func(token int64, p desktopClosePrompt) {
+			if !p.RendererGone || len(p.Reasons) != 1 || p.Reasons[0] != "other-client:note" {
+				t.Errorf("unexpected prompt: %+v", p)
+			}
+			prompts <- token
+		},
+		onDecision: func(confirmed bool) { decisions <- confirmed },
+		otherDrafts: func(string) []string {
+			return []string{"other-client:note"}
+		},
+		terminate:     func() { terminated <- struct{}{} },
+		queryTimeout:  time.Minute,
+		promptTimeout: 40 * time.Millisecond,
+	})
+	flow.RendererGone()
+	flow.Requested()
+	first := <-prompts
+	flow.Decision(first, false)
+	select {
+	case confirmed := <-decisions:
+		if confirmed {
+			t.Fatal("decline reported confirmed close")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("decline did not report stay-open")
+	}
+	select {
+	case <-terminated:
+		t.Fatal("decline terminated the window")
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	// A later request asks again with a new token, then the prompt times out.
+	flow.Requested()
+	second := <-prompts
+	if second == first {
+		t.Fatalf("retry reused token %d", first)
+	}
+	select {
+	case confirmed := <-decisions:
+		if confirmed {
+			t.Fatal("prompt timeout reported confirmed close")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("prompt timeout did not report stay-open")
+	}
+	select {
+	case <-terminated:
+		t.Fatal("prompt timeout terminated the window")
+	case <-time.After(20 * time.Millisecond):
+	}
+	// The expired token can no longer close.
+	flow.Decision(second, true)
+	select {
+	case <-terminated:
+		t.Fatal("late confirm on expired dead-renderer prompt closed the window")
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	flow.Requested()
+	third := <-prompts
+	if third == second {
+		t.Fatalf("retry after timeout reused token %d", second)
+	}
+	flow.Decision(third, true)
+	select {
+	case <-terminated:
+	case <-time.After(time.Second):
+		t.Fatal("confirmed retry after timeout did not terminate")
+	}
+}
+
+func TestDesktopCloseFlowRendererGoneDuringCheckWithDraftsPromptsInsteadOfClosing(t *testing.T) {
+	queries := make(chan int64, 1)
+	prompts := make(chan int64, 1)
+	promptDetails := make(chan desktopClosePrompt, 1)
+	terminated := make(chan struct{}, 1)
+	var unfreezes atomic.Int32
+	flow := newDesktopCloseFlow(desktopCloseFlowOptions{
+		query:    func(token int64) { queries <- token },
+		unfreeze: func(int64) { unfreezes.Add(1) },
+		promptDetail: func(token int64, p desktopClosePrompt) {
+			prompts <- token
+			promptDetails <- p
+		},
+		otherDrafts: func(string) []string {
+			return []string{"other-client:chapter"}
+		},
+		terminate:     func() { terminated <- struct{}{} },
+		queryTimeout:  time.Minute,
+		promptTimeout: time.Minute,
+	})
+	flow.Requested()
+	old := <-queries
+	flow.RendererGone()
+	select {
+	case <-terminated:
+		t.Fatal("renderer death during check closed despite drafts")
+	default:
+	}
+	var token int64
+	select {
+	case token = <-prompts:
+	case <-time.After(time.Second):
+		t.Fatal("renderer death during check did not prompt")
+	}
+	prompt := <-promptDetails
+	if !prompt.RendererGone || len(prompt.Reasons) != 1 || prompt.Reasons[0] != "other-client:chapter" {
+		t.Fatalf("prompt = %+v", prompt)
+	}
+	// Late report/decision for the old token must be ignored.
+	flow.Report(old, false)
+	flow.Decision(old, true)
+	select {
+	case <-terminated:
+		t.Fatal("stale old-token answer closed the window")
+	case <-time.After(20 * time.Millisecond):
+	}
+	if unfreezes.Load() != 0 {
+		t.Fatalf("dead renderer unfroze page %d times", unfreezes.Load())
+	}
+	flow.Decision(token, true)
+	select {
+	case <-terminated:
+	case <-time.After(time.Second):
+		t.Fatal("confirmed prompt after renderer death did not terminate")
+	}
+}
+
+func TestDesktopCloseFlowRendererGoneDuringPromptWithDraftsRepromptsAndCancelsOld(t *testing.T) {
+	queries := make(chan int64, 1)
+	prompts := make(chan int64, 2)
+	promptDetails := make(chan desktopClosePrompt, 2)
+	cancels := make(chan int64, 1)
+	terminated := make(chan struct{}, 1)
+	var flow *desktopCloseFlow
+	flow = newDesktopCloseFlow(desktopCloseFlowOptions{
+		query:        func(token int64) { queries <- token },
+		unfreeze:     func(int64) {},
+		promptDetail: func(token int64, p desktopClosePrompt) { prompts <- token; promptDetails <- p },
+		cancelPrompt: func(token int64) { cancels <- token },
+		otherDrafts: func(string) []string {
+			_ = flow.RendererDead() // must not deadlock: otherDrafts is called without f.mu
+			return []string{"other-client:note"}
+		},
+		terminate:     func() { terminated <- struct{}{} },
+		queryTimeout:  time.Minute,
+		promptTimeout: time.Minute,
+	})
+	flow.Requested()
+	old := <-queries
+	flow.Report(old, true)
+	first := <-prompts
+	firstPrompt := <-promptDetails
+	if firstPrompt.RendererGone {
+		t.Fatal("initial prompt must not be flagged RendererGone")
+	}
+	flow.RendererGone()
+	select {
+	case got := <-cancels:
+		if got != first {
+			t.Fatalf("cancelled token = %d, want %d", got, first)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("renderer death did not cancel the old prompt")
+	}
+	var second int64
+	select {
+	case second = <-prompts:
+	case <-time.After(time.Second):
+		t.Fatal("renderer death during prompt did not re-prompt")
+	}
+	if second == first {
+		t.Fatalf("re-prompt reused token %d", first)
+	}
+	secondPrompt := <-promptDetails
+	if !secondPrompt.RendererGone || len(secondPrompt.Reasons) != 1 || secondPrompt.Reasons[0] != "other-client:note" {
+		t.Fatalf("re-prompt = %+v", secondPrompt)
+	}
+	select {
+	case <-terminated:
+		t.Fatal("renderer death during prompt closed despite drafts")
+	default:
+	}
+	// Old token decision must be ignored; new token confirm closes.
+	flow.Decision(first, true)
+	select {
+	case <-terminated:
+		t.Fatal("old prompt decision closed the window")
+	case <-time.After(20 * time.Millisecond):
+	}
+	flow.Decision(second, true)
+	select {
+	case <-terminated:
+	case <-time.After(time.Second):
+		t.Fatal("confirmed re-prompt did not terminate")
+	}
+}
+
+func TestDesktopCloseFlowRendererGoneDuringCheckWithoutDraftsTerminates(t *testing.T) {
+	queries := make(chan int64, 1)
+	terminated := make(chan struct{}, 1)
+	prompts := make(chan struct{}, 1)
+	flow := newDesktopCloseFlow(desktopCloseFlowOptions{
+		query:         func(token int64) { queries <- token },
+		unfreeze:      func(int64) {},
+		prompt:        func(int64) { prompts <- struct{}{} },
+		otherDrafts:   func(string) []string { return nil },
+		terminate:     func() { terminated <- struct{}{} },
+		queryTimeout:  time.Minute,
+		promptTimeout: time.Minute,
+	})
+	flow.Requested()
+	<-queries
+	flow.RendererGone()
+	select {
+	case <-terminated:
+	case <-time.After(time.Second):
+		t.Fatal("renderer death without drafts did not terminate")
+	}
+	select {
+	case <-prompts:
+		t.Fatal("renderer death without drafts prompted")
+	default:
 	}
 }

@@ -188,9 +188,10 @@ class PreviewIframeLimitationDocs(unittest.TestCase):
         notes = (root / 'RELEASE_NOTES_1.0.0-beta.4.md').read_text(encoding='utf-8')
         self.assertIn('sandbox', docs.lower())
         self.assertIn('iframe', docs.lower())
-        self.assertIn('do not\nopen in the native Linux window', docs)
+        self.assertIn('strips the `target` attribute', docs)
         self.assertIn('allow-same-origin', docs)
-        self.assertIn('not relaxed', docs)
+        self.assertIn('The sandbox is unchanged', docs)
+        # The beta.4 notes are a historical record of that release.
         self.assertIn('links inside the sandboxed preview iframe still do not open', notes)
         self.assertIn("link dentro l'iframe di anteprima confinato non si aprono ancora", notes)
         self.assertIn('sandbox was not relaxed', notes)

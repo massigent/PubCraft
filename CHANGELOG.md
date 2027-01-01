@@ -2,6 +2,12 @@
 
 PubCraft is pre-release software. Entries describe changes relative to the previous public tag, not a promise of distributor certification or perfect conversion of every manuscript.
 
+## [Unreleased]
+
+### Fixed — native Linux window
+
+- Preview links with `target="_blank"` now open in the native Linux window even though the preview iframe keeps its sandbox (the parent removes the target attribute), and a dead web process no longer closes the window without confirmation when other tabs report unsaved drafts.
+
 ## [1.0.0-beta.4]
 
 ### Added — native Linux editor window

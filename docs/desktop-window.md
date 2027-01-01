@@ -41,10 +41,13 @@ needed by the UI. External links handed to the browser are limited to user
 gestures on http(s), mailto and the explicit local browser routes. Vault
 `/images/` and print-view responses keep their CSP sandbox and `nosniff`.
 
-**Known limitation:** links inside the sandboxed `srcdoc` preview iframe do not
-open in the native Linux window yet. The preview iframe keeps
-`sandbox="allow-same-origin"` without script execution; the sandbox is
-deliberately not relaxed to work around this limitation.
+Links in the sandboxed `srcdoc` preview iframe keep
+`sandbox="allow-same-origin"` (no script execution, no popups). Plain
+same-origin links stay inside the preview and `http(s)`/`mailto` links are
+handed to the system browser; when the frame loads in the native window the
+parent strips the `target` attribute from `a[target]` and `area[target]`
+elements, because a `target="_blank"` link would otherwise be blocked by the
+sandbox before the external-link policy sees it. The sandbox is unchanged.
 
 ## Startup and failure policy
 
@@ -85,8 +88,12 @@ the page and shows a native confirmation with the reason, defaulting to
 unsaved text and closes the window. Drafts reported by other clients through
 `/api/client-dirty` are also considered, excluding the native page's own client
 id; a dirty other client requires the same explicit confirmation. A web-process
-crash/termination is reported by WebKitGTK's `web-process-terminated` signal
-and lets the window close without waiting for the dead renderer. Live Watch
+crash/termination is reported by WebKitGTK's `web-process-terminated` signal.
+When unsaved drafts are reported by any client, or a later close request finds
+them, the window shows the same explicit confirmation flagged as a stopped page
+(default "Resta aperta") instead of closing, because stopping the server would
+prevent other tabs from saving; without drafts it closes without waiting for
+the dead renderer. Live Watch
 (`--watch`) is read-only and reports a clean snapshot, so its window closes
 without a draft confirmation unless another client has unsaved drafts.
 

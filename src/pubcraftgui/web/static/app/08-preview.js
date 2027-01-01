@@ -145,6 +145,8 @@ async function refreshStyle() {
 // (the iframe has only allow-same-origin). Delegate their clicks in the parent
 // so https/mailto and target=_blank still reach window.open / the native
 // external-link policy, while ordinary relative links stay inside the preview.
+// In the native Linux window a target=_blank link is blocked by the sandbox
+// before the external-link policy sees it, so the parent strips those targets.
 function handlePreviewLinkClick(event) {
   try {
     const node = event && event.target && event.target.nodeType === 1
@@ -168,10 +170,20 @@ function handlePreviewLinkClick(event) {
   } catch (_) {}
 }
 
+function stripPreviewLinkTargets(doc) {
+  if (!window.__pubcraftNativeWindow || !doc || typeof doc.querySelectorAll !== "function") return;
+  const links = doc.querySelectorAll("a[target], area[target]");
+  for (let i = 0; i < links.length; i++) {
+    links[i].removeAttribute("target");
+  }
+}
+
 function wirePreviewLinks() {
   try {
     const doc = prevFrame && prevFrame.contentDocument;
-    if (!doc || doc.__pubcraftPreviewLinksWired) return;
+    if (!doc) return;
+    stripPreviewLinkTargets(doc);
+    if (doc.__pubcraftPreviewLinksWired) return;
     doc.__pubcraftPreviewLinksWired = true;
     doc.addEventListener("click", handlePreviewLinkClick, true);
   } catch (_) {}

@@ -15,8 +15,9 @@ const (
 // confirmation. TimedOut means the renderer did not answer the snapshot
 // request; Reasons lists the draft sources reported by the live page.
 type desktopClosePrompt struct {
-	TimedOut bool
-	Reasons  []string
+	TimedOut     bool
+	RendererGone bool
+	Reasons      []string
 }
 
 type desktopCloseFlowOptions struct {
@@ -101,21 +102,42 @@ func newDesktopCloseFlow(opts desktopCloseFlowOptions) *desktopCloseFlow {
 func (f *desktopCloseFlow) Requested() bool {
 	f.mu.Lock()
 	if f.dead {
-		if f.state == closeFlowDone {
+		if f.state == closeFlowDone || f.state == closeFlowPrompting {
+			// Closed already, or a confirmation is on screen.
 			f.mu.Unlock()
 			return false
 		}
-		f.state = closeFlowDone
-		f.stopTimerLocked()
-		decision := f.onDecision
-		terminate := f.terminate
 		f.mu.Unlock()
-		if decision != nil {
-			decision(true)
+		var drafts []string
+		if f.otherDrafts != nil {
+			drafts = f.otherDrafts("")
 		}
-		if terminate != nil {
-			terminate()
+		f.mu.Lock()
+		if f.state == closeFlowDone || f.state == closeFlowPrompting {
+			f.mu.Unlock()
+			return false
 		}
+		if len(drafts) == 0 {
+			f.state = closeFlowDone
+			f.stopTimerLocked()
+			decision := f.onDecision
+			terminate := f.terminate
+			f.mu.Unlock()
+			if decision != nil {
+				decision(true)
+			}
+			if terminate != nil {
+				terminate()
+			}
+			return false
+		}
+		f.state = closeFlowPrompting
+		f.token++
+		token := f.token
+		f.stopTimerLocked()
+		f.timer = time.AfterFunc(f.promptTimeout, func() { f.promptTimedOut(token) })
+		f.mu.Unlock()
+		f.ask(token, desktopClosePrompt{RendererGone: true, Reasons: drafts})
 		return false
 	}
 	if f.state != closeFlowIdle {
@@ -280,23 +302,47 @@ func (f *desktopCloseFlow) RendererGone() {
 		f.mu.Unlock()
 		return
 	}
-	token := f.token
+	f.mu.Unlock()
+	var drafts []string
+	if f.otherDrafts != nil {
+		drafts = f.otherDrafts("")
+	}
+	f.mu.Lock()
+	if f.state != closeFlowChecking && f.state != closeFlowPrompting {
+		f.mu.Unlock()
+		return
+	}
+	oldToken := f.token
 	wasPrompting := f.state == closeFlowPrompting
-	f.state = closeFlowDone
+	if len(drafts) == 0 {
+		f.state = closeFlowDone
+		f.stopTimerLocked()
+		cancelPrompt := f.cancelPrompt
+		decision := f.onDecision
+		terminate := f.terminate
+		f.mu.Unlock()
+		if wasPrompting && cancelPrompt != nil {
+			cancelPrompt(oldToken)
+		}
+		if decision != nil {
+			decision(true)
+		}
+		if terminate != nil {
+			terminate()
+		}
+		return
+	}
+	f.state = closeFlowPrompting
+	f.token++
+	token := f.token
 	f.stopTimerLocked()
+	f.timer = time.AfterFunc(f.promptTimeout, func() { f.promptTimedOut(token) })
 	cancelPrompt := f.cancelPrompt
-	decision := f.onDecision
-	terminate := f.terminate
 	f.mu.Unlock()
 	if wasPrompting && cancelPrompt != nil {
-		cancelPrompt(token)
+		cancelPrompt(oldToken)
 	}
-	if decision != nil {
-		decision(true)
-	}
-	if terminate != nil {
-		terminate()
-	}
+	f.ask(token, desktopClosePrompt{RendererGone: true, Reasons: drafts})
 }
 
 // RendererDead reports whether the web process has been reported dead.
@@ -352,6 +398,15 @@ func desktopClosePromptMessage(p desktopClosePrompt) string {
 	reasons := strings.Join(p.Reasons, ", ")
 	if reasons == "" {
 		reasons = "modifiche non salvate"
+	}
+	if p.RendererGone {
+		return "La pagina della finestra non funziona più: il processo si è chiuso.\n" +
+			"Ci sono modifiche non salvate.\n" +
+			"Motivo: " + reasons + "\n\n" +
+			"Chiudendo PubCraft, le altre schede non potranno più salvare il testo. " +
+			"Salvale prima di chiudere.\n" +
+			"\"Chiudi comunque\" chiuderà PubCraft e potrà far perdere il testo non salvato. " +
+			"La scelta predefinita è \"Resta aperta\"."
 	}
 	return "La finestra non può essere chiusa: ci sono modifiche non salvate.\n" +
 		"Motivo: " + reasons + "\n\n" +
