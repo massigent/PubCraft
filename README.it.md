@@ -8,6 +8,10 @@ PubCraft è gratuito e open source: editor locale nel browser, compilatore CLI i
 
 [![CI](https://github.com/massigent/PubCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/massigent/PubCraft/actions/workflows/ci.yml)
 [![Licenza MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/massigent/PubCraft)](https://github.com/massigent/PubCraft/releases/latest)
+[![Last commit](https://img.shields.io/github/last-commit/massigent/PubCraft)](https://github.com/massigent/PubCraft/commits/main)
+
+**Progetto in sviluppo attivo:** guarda [le novità](#novità) e [cosa viene dopo](#cosa-viene-dopo).
 
 **Ultima release pubblicata: 1.0.0-beta.5 — correzioni anteprima e chiusura Linux. Software beta, non una release definitiva.** [Note di rilascio](RELEASE_NOTES_1.0.0-beta.5.md).
 
@@ -47,6 +51,11 @@ L'app ha una firma ad-hoc, non una firma Developer ID/notarizzazione Apple; PKG 
 
 **Beta 5:** il refactoring interno divide `main.go`, `app.js` e `pubcraft.c` in file più mirati, senza modifiche intenzionali al comportamento. Su Linux ora si aprono nella finestra nativa i link di anteprima con `target="_blank"`; inoltre un processo web terminato non chiude la finestra senza conferma mentre altre schede hanno bozze non salvate. I controlli su desktop fisico/pacchetti e la checklist manuale GUI macOS sono in attesa; Windows continua a usare il browser.
 
+<details>
+<summary>Release precedenti</summary>
+
+**Beta 4:** la prima finestra nativa Linux (GTK 3 + WebKitGTK), con conferma prima di chiudere bozze non salvate.
+
 **Beta 3:** `PubCraft.app` apre l'editor in una finestra nativa AppKit/WKWebView, con menu dell'app, apertura progetto nell'istanza già avviata, finestre secondarie, gestione nativa dei download e messaggi per errori di avvio o chiusura. Il processo GUI figlio termina con il launcher. Universal 2 e macOS 13+ restano obbligatori per ogni eseguibile e pacchetto.
 
 **Beta 2:** protegge testo e file: un titolo non cambia più per sbaglio il tipo di capitolo, le immagini a metà riga vengono esportate, un EPUB fallito conserva il precedente, le chiavi personali in `book.yaml` restano, e i numeri di pagina con `frontmatternumbers: roman` + `chapterstart: right` sono corretti. **Prima di aggiornare un libro esistente leggi le [note beta 2](RELEASE_NOTES_1.0.0-beta.2.md).**
@@ -66,6 +75,18 @@ L'app ha una firma ad-hoc, non una firma Developer ID/notarizzazione Apple; PKG 
 **Incluse dall'alfa 3:** `PubCraft.app` e strumenti Mac Universal 2 (Intel + Apple Silicon nativo, senza Rosetta, macOS 13+ minimo).
 
 Consulta [note beta 5](RELEASE_NOTES_1.0.0-beta.5.md), [note beta 4](RELEASE_NOTES_1.0.0-beta.4.md), [note beta 3](RELEASE_NOTES_1.0.0-beta.3.md), [note beta 2](RELEASE_NOTES_1.0.0-beta.2.md), [note beta 1](RELEASE_NOTES_1.0.0-beta.1.md), [note alfa 8](RELEASE_NOTES_1.0.0-alpha.8.md), [note alfa 7](RELEASE_NOTES_1.0.0-alpha.7.md), [note alfa 6](RELEASE_NOTES_1.0.0-alpha.6.md), [note alfa 5](RELEASE_NOTES_1.0.0-alpha.5.md), [note alfa 4](RELEASE_NOTES_1.0.0-alpha.4.md), [note alfa 3](RELEASE_NOTES_1.0.0-alpha.3.md), [modifiche complete alfa 2](RELEASE_NOTES_1.0.0-alpha.2.md), [changelog](CHANGELOG.md), [validazione alfa 8](docs/RELEASE_VALIDATION_1.0.0-alpha.8.md), [validazione alfa 7](docs/RELEASE_VALIDATION_1.0.0-alpha.7.md), [validazione alfa 6](docs/RELEASE_VALIDATION_1.0.0-alpha.6.md) e [validazione alfa 5](docs/RELEASE_VALIDATION_1.0.0-alpha.5.md).
+
+</details>
+
+## Cosa viene dopo
+
+PubCraft sta andando verso la 1.0.0. Punti aperti, senza date promesse:
+
+- **Linux:** più prove a mano su desktop veri. L'RPM Fedora della beta 4 ha avuto una prima prova informale del maintainer, andata bene; la beta 5 non ancora.
+- **macOS:** la checklist manuale della GUI su Mac Intel e Apple Silicon veri.
+- **Windows:** una finestra nativa (oggi l'editor si apre nel browser).
+
+L'hai provato sul tuo sistema? [Raccontaci com'è andata](https://github.com/massigent/PubCraft/issues): anche un «funziona» è utile.
 
 ## Perché PubCraft?
 

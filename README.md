@@ -8,6 +8,10 @@ PubCraft is a free, open-source writing and publishing tool with a local browser
 
 [![CI](https://github.com/massigent/PubCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/massigent/PubCraft/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/massigent/PubCraft)](https://github.com/massigent/PubCraft/releases/latest)
+[![Last commit](https://img.shields.io/github/last-commit/massigent/PubCraft)](https://github.com/massigent/PubCraft/commits/main)
+
+**Actively developed:** see [what's new](#whats-new) and [what's next](#whats-next).
 
 **Latest published release: 1.0.0-beta.5 — Linux preview and close fixes. Beta software, not a final release.** [Release notes](RELEASE_NOTES_1.0.0-beta.5.md).
 
@@ -47,6 +51,11 @@ The app is ad-hoc signed, not Developer ID signed/notarized; PKG and Windows ins
 
 **Beta.5:** internal refactoring split `main.go`, `app.js` and `pubcraft.c` into focused source files, with no intended behaviour change. On Linux, preview links with `target="_blank"` now open in the native window, and a dead web process no longer closes the window without confirmation while other tabs have unsaved drafts. Physical-desktop/package validation and the macOS manual GUI checklist are pending; Windows still uses the browser.
 
+<details>
+<summary>Earlier releases</summary>
+
+**Beta.4:** the first native Linux app window (GTK 3 + WebKitGTK), with confirmation before closing unsaved drafts.
+
 **Beta.3:** `PubCraft.app` opens the editor in a native AppKit/WKWebView window, with app menus, project opens routed to the resident editor, secondary windows, native download handling, and startup/close error messages. The GUI child process stops with the launcher. Universal 2 and macOS 13+ remain mandatory for every executable and package.
 
 **Beta.2:** protects your text and files: a title no longer changes the chapter type by accident, mid-line images are exported, a failed EPUB export keeps the previous file, your own `book.yaml` chapter keys survive, and page numbers with `frontmatternumbers: roman` + `chapterstart: right` are correct. **Before updating an existing book, read the [beta.2 notes](RELEASE_NOTES_1.0.0-beta.2.md).**
@@ -66,6 +75,18 @@ The app is ad-hoc signed, not Developer ID signed/notarized; PKG and Windows ins
 **Included from alpha.3:** Universal 2 Mac app and portable tools (Intel + Apple Silicon native, no Rosetta required, macOS 13+ minimum).
 
 See the [beta.5 notes](RELEASE_NOTES_1.0.0-beta.5.md), the [beta.4 notes](RELEASE_NOTES_1.0.0-beta.4.md), the [beta.3 notes](RELEASE_NOTES_1.0.0-beta.3.md), the [beta.2 notes](RELEASE_NOTES_1.0.0-beta.2.md), [beta.1 notes](RELEASE_NOTES_1.0.0-beta.1.md), [alpha.8 notes](RELEASE_NOTES_1.0.0-alpha.8.md), [alpha.7 notes](RELEASE_NOTES_1.0.0-alpha.7.md), [alpha.6 notes](RELEASE_NOTES_1.0.0-alpha.6.md), [alpha.5 notes](RELEASE_NOTES_1.0.0-alpha.5.md), [alpha.4 notes](RELEASE_NOTES_1.0.0-alpha.4.md), [alpha.3 notes](RELEASE_NOTES_1.0.0-alpha.3.md), [full alpha.2 changes](RELEASE_NOTES_1.0.0-alpha.2.md), [changelog](CHANGELOG.md), [alpha.8 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.8.md), the [alpha.7 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.7.md), the [alpha.6 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.6.md) and the [alpha.5 validation record](docs/RELEASE_VALIDATION_1.0.0-alpha.5.md).
+
+</details>
+
+## What's next
+
+PubCraft is moving toward 1.0.0. Open items, without promised dates:
+
+- **Linux:** broader hands-on testing on real desktops. The beta.4 Fedora RPM had a first informal run by the maintainer that went well; beta.5 has not had one yet.
+- **macOS:** the manual GUI checklist on real Intel and Apple Silicon Macs.
+- **Windows:** a native app window (today the editor opens in the browser).
+
+Tried it on your system? [Tell us how it went](https://github.com/massigent/PubCraft/issues): successes are as useful as bug reports.
 
 ## Why PubCraft?
 

@@ -27,6 +27,7 @@ Windows continues to use the browser. The macOS app remains ad-hoc signed and is
 
 ## Known limitations
 
+- The automated native Linux window test crashed once (Go runtime `unknown caller pc`) in a beta.5 CI run and did not reproduce in 125 local runs; the cause is not established. The native window code is unchanged from beta.4. If the app closes unexpectedly, please report it.
 - Windows uses the browser; it does not provide the native Linux window.
 - The macOS manual GUI checklist has not been completed for beta.5.
 - macOS builds are ad-hoc signed, not Developer ID signed or notarized by Apple. PKG and Windows installers are unsigned unless separately signed.
@@ -63,6 +64,7 @@ Windows continua a usare il browser. L'app macOS ha una firma ad-hoc e non è no
 
 ## Limiti noti
 
+- Il test automatico della finestra nativa Linux è andato in crash una volta (runtime Go, `unknown caller pc`) in un run CI della beta 5 e non si è riprodotto in 125 esecuzioni locali; la causa non è accertata. Il codice della finestra nativa è invariato dalla beta 4. Se l'app si chiude all'improvviso, segnalalo.
 - Windows usa il browser; non dispone della finestra nativa Linux.
 - La checklist manuale della GUI macOS non è stata completata per la beta 5.
 - Le build macOS hanno firma ad-hoc, non Developer ID e non notarizzazione Apple. PKG e installer Windows sono non firmati se non firmati separatamente.

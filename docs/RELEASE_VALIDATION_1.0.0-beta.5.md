@@ -19,6 +19,12 @@ Prepared for source version `1.0.0-beta.5`, installer build number `13`. This is
 - Linux native-window tests, including preview-link and dead-web-process/other-tab draft scenarios — **PENDING**.
 - Native Linux, Windows and macOS build/package checks — **PENDING**.
 
+## First release CI run (`8ab92b0`, run 53118785981)
+
+- macOS build and both native macOS jobs, Windows and Fedora jobs: passed.
+- Linux job: **FAILED** in `TestNativeDesktopAllowedLinksOpenBrowser` with a Go runtime crash (`unknown caller pc`). No artifacts from this run are published.
+- Local reproduction of that test (Xvfb + openbox, same Go 1.27.3): 0 failures in 125 runs. Cause not established.
+
 ## Artifact and platform validation
 
 - Release CI and native Linux/Windows/macOS test jobs against the candidate artifacts — **PENDING**.
