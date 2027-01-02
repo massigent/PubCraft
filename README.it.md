@@ -25,7 +25,7 @@ PubCraft è gratuito e open source: editor locale nel browser, compilatore CLI i
 
 [Note e tutti i file](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.5) · [Checksum SHA-256](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.5/checksums-sha256.txt) · [English](README.md) · [Segnala un problema](https://github.com/massigent/PubCraft/issues/new?template=bug_report.md)
 
-Release precedente (ripiego): [download e note beta 3](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.3).
+Release precedente (ripiego): [download e note beta 4](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.4).
 
 **Installazione Linux:** usa l'AppImage, il pacchetto Debian/Ubuntu o l'archivio portatile. **Fedora (.rpm):** `sudo dnf install ./PubCraft-1.0.0-beta.5-fedora-x86_64.rpm`.
 
@@ -49,7 +49,7 @@ L'app ha una firma ad-hoc, non una firma Developer ID/notarizzazione Apple; PKG 
 
 ## Novità
 
-**Beta 5:** il refactoring interno divide `main.go`, `app.js` e `pubcraft.c` in file più mirati, senza modifiche intenzionali al comportamento. Su Linux ora si aprono nella finestra nativa i link di anteprima con `target="_blank"`; inoltre un processo web terminato non chiude la finestra senza conferma mentre altre schede hanno bozze non salvate. I controlli su desktop fisico/pacchetti e la checklist manuale GUI macOS sono in attesa; Windows continua a usare il browser.
+**Beta 5:** il refactoring interno divide `main.go`, `app.js` e `pubcraft.c` in file più mirati, senza modifiche intenzionali al comportamento. Su Linux ora si aprono nella finestra nativa i link di anteprima con `target="_blank"`; inoltre un processo web terminato non chiude la finestra senza conferma mentre altre schede hanno bozze non salvate. È corretto anche un possibile crash sui sistemi Linux con GLib meno recente (per esempio Ubuntu 22.04). I controlli su desktop fisico/pacchetti e la checklist manuale GUI macOS sono in attesa; Windows continua a usare il browser.
 
 <details>
 <summary>Release precedenti</summary>

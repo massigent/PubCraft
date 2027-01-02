@@ -1,23 +1,18 @@
 # Release validation — 1.0.0-beta.5
 
-Prepared for source version `1.0.0-beta.5`, installer build number `13`. This is a preparation record, not evidence of publication. Release assets, tag, CI results and artifact digests have not been established here.
+Published 1.0.0-beta.5 (build 13). The copy of this record inside tag `v1.0.0-beta.5` was written before publication; this is the final version.
 
-## Source and version
+## Publication
 
-- Version: `1.0.0-beta.5`; installer build number: `13`.
-- Release commit and tag: **PENDING** (not created; no commit or tag was made for this preparation).
-- `python3 scripts/check_release_version.py` — **PASSED**: release version markers match `VERSION` and `BUILD_NUMBER`.
-- `git diff --check` — **PASSED**.
+- Tag `v1.0.0-beta.5` and all binaries: commit `7b794e1f693b8219d36f56376a0515348e3b99f1`; Go build info of the Linux, Windows and macOS GUIs reports it with `vcs.modified=false`.
+- Release CI run 53297210573: all six jobs passed, including Linux on Ubuntu 22.04 (link test run 10 times) and native Intel and Apple Silicon Mac tests. `main` CI run 53299138118 passed.
+- `tests/check_packages.py` passed for the three portable archives; DEB binaries match the CI binaries. The RPM was built and install-tested in CI, not unpacked locally.
+- 11 assets uploaded; remote SHA-256 digests matched the local files before publication; public download links returned 200.
+- **Not done:** manual macOS GUI checklist, hands-on test of beta.5 on a physical Linux desktop, Windows native window (not provided).
 
-## Local checks
+## Local checks before release
 
-- `python3 -m unittest discover -s tests -p test_release_guards.py` — **PASSED**: 32 tests.
-- `make check` — **PASSED** (Linux x86_64, Go 1.27.3).
-- `go -C src/pubcraftgui vet ./...` and `go -C src/pubcraftgui vet -tags webview ./...` — **PASSED**.
-- JavaScript syntax checks — **PASSED**.
-- Browser/CDP suite (`npm test`, headless Chromium 156) — **PASSED**.
-- Linux native-window tests, including preview-link and dead-web-process/other-tab draft scenarios — **PENDING**.
-- Native Linux, Windows and macOS build/package checks — **PENDING**.
+- `make check`, `go vet` (with and without `webview`), JavaScript syntax checks and the browser suite (headless Chromium 156, run before the crash fix) passed.
 
 ## First release CI run (`8ab92b0`, run 53118785981)
 
@@ -30,19 +25,10 @@ Prepared for source version `1.0.0-beta.5`, installer build number `13`. This is
 - The Linux native-window test failed again. On GLib older than 2.74, GLib replaces Go's SIGCHLD handler with one lacking `SA_ONSTACK`; a child exit can then corrupt a small goroutine stack and crash the process.
 - A first proposed fix was rejected in review (GLib `ECHILD` warnings, build failure on other architectures, no real-child test) and replaced.
 - Final fix: stress test with Ubuntu's GLib 2.72.4 and fatal warnings crashed 5/30 times without it and 0/30 with it (a stress test without WebKit, not the full CI scenario). Regression test passed on GLib 2.72.4, 2.74.6 and 2.84.
-- Local `make check` and `go vet` passed with the fix. Ubuntu 22.04 CI verification: **PENDING**.
+- Local `make check` and `go vet` passed with the fix. Ubuntu 22.04 CI verification: **PASSED** (run 53297210573).
 - Accepted residual risk (second review): on GLib 2.74–2.80, if `pidfd_open` fails transiently after startup, an unsafe handler can stay until the next page load event.
 
-## Artifact and platform validation
-
-- Release CI and native Linux/Windows/macOS test jobs against the candidate artifacts — **PENDING**.
-- macOS Universal 2 architecture, macOS 13 minimum, executable hashes, package contents and signatures — **PENDING**. macOS builds are expected to be ad-hoc signed, not Developer ID signed or notarized; this is not a claim that beta.5 artifacts have been built or inspected.
-- Manual macOS GUI checklist — **PENDING / NOT DONE**.
-- Windows uses the browser; no native Windows window is claimed.
-- Downloaded assets, SHA-256 checksums and remote digest comparison — **PENDING**.
-- Publication/tag status — **PENDING**; no release has been published as part of this task.
-
-## Changes prepared
+## Changes in this release
 
 - Internal refactoring split the Go GUI `main.go`, shared editor `app.js` and C CLI `pubcraft.c` into focused files, with no intended behaviour change.
 - In the Linux native window, `target="_blank"` preview links now open, and a dead web process no longer closes the window without confirmation when other tabs have unsaved drafts.

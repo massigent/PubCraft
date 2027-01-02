@@ -25,7 +25,7 @@ PubCraft is a free, open-source writing and publishing tool with a local browser
 
 [Release notes and all files](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.5) · [SHA-256 checksums](https://github.com/massigent/PubCraft/releases/download/v1.0.0-beta.5/checksums-sha256.txt) · [Italiano](README.it.md) · [Report a problem](https://github.com/massigent/PubCraft/issues/new?template=bug_report.md)
 
-Previous release (fallback): [beta.3 downloads and notes](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.3).
+Previous release (fallback): [beta.4 downloads and notes](https://github.com/massigent/PubCraft/releases/tag/v1.0.0-beta.4).
 
 **Linux installation:** use the AppImage, the Debian/Ubuntu package or the portable archive. **Fedora (.rpm):** `sudo dnf install ./PubCraft-1.0.0-beta.5-fedora-x86_64.rpm`.
 
@@ -49,7 +49,7 @@ The app is ad-hoc signed, not Developer ID signed/notarized; PKG and Windows ins
 
 ## What's new?
 
-**Beta.5:** internal refactoring split `main.go`, `app.js` and `pubcraft.c` into focused source files, with no intended behaviour change. On Linux, preview links with `target="_blank"` now open in the native window, and a dead web process no longer closes the window without confirmation while other tabs have unsaved drafts. Physical-desktop/package validation and the macOS manual GUI checklist are pending; Windows still uses the browser.
+**Beta.5:** internal refactoring split `main.go`, `app.js` and `pubcraft.c` into focused source files, with no intended behaviour change. On Linux, preview links with `target="_blank"` now open in the native window, and a dead web process no longer closes the window without confirmation while other tabs have unsaved drafts. A possible crash on Linux systems with older GLib (such as Ubuntu 22.04) is also fixed. Physical-desktop/package validation and the macOS manual GUI checklist are pending; Windows still uses the browser.
 
 <details>
 <summary>Earlier releases</summary>
