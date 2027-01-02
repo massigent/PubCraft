@@ -7,6 +7,7 @@ PubCraft is pre-release software. Entries describe changes relative to the previ
 ### Fixed — native Linux window
 
 - Preview links with `target="_blank"` now open in the native Linux window even though the preview iframe keeps its sandbox (the parent removes the target attribute). A dead web process no longer closes the window without confirmation when other tabs report unsaved drafts.
+- Fixed a possible crash of the native window on systems with older GLib (before 2.74, e.g. Ubuntu 22.04) when a child process exited. Seen in CI, not reported by users; beta.4 may be affected too. On GLib 2.74–2.80 a rare case remains (see the release notes).
 
 ### Changed — internal refactoring
 

@@ -24,6 +24,11 @@ PubCraft; upstream tests, demos and assets are omitted. Changes from v0.0.88:
   via WebKitGTK's `create` signal) are always cancelled in the engine; only a
   user gesture reaches `OnExternalRequest`, which the host app allowlists to
   http(s), mailto and its explicit local browser routes.
+- On Linux amd64 and arm64, GLib's SIGCHLD handler is kept on Go's signal
+  stack. GLib before 2.82 installs it without `SA_ONSTACK` when it does not use
+  pidfds (always before 2.74), and a child exit could then corrupt a goroutine
+  stack. Other Linux architectures build but are not protected. See
+  `core/foreign_signals_linux.go`.
 - Non-policy callers keep the upstream behaviour (including `OnNewWindow`).
 - With `NoBridge`, `Init` user scripts no longer receive the bridge bind script
   that references the absent `window.__webview__`.

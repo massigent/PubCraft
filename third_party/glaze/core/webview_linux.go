@@ -302,6 +302,11 @@ func ensureInit() error {
 			initErr = err
 			return
 		}
+		err = keepGLibSIGCHLDOnSignalStack(glib)
+		if err != nil {
+			initErr = err
+			return
+		}
 		gtk, webkit, jsc := choice.gtk, choice.webkit, choice.jsc
 		gtk4 = choice.gtk4
 
@@ -459,6 +464,8 @@ func newCallbacks() {
 		return w.decidePolicy(decision, decisionType)
 	})
 	loadChangedFn = purego.NewCallback(func(webview, event, userData uintptr) uintptr {
+		// WebKitGTK has just started processes; see keepGLibSIGCHLDOnSignalStack.
+		_, _ = fixSIGCHLDHandler()
 		w := lookupEngine(userData)
 		if w == nil {
 			return 0

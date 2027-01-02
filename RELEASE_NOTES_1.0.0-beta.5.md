@@ -12,6 +12,7 @@
 
 - Preview links with `target="_blank"` now open from the native Linux window while keeping the preview iframe sandboxed.
 - If the web process stops while another tab still reports unsaved drafts, the native window no longer closes without confirmation. This allows the other tab to save or the user to explicitly confirm closing.
+- Fixed a possible crash of the native window on systems with older GLib (before 2.74, e.g. Ubuntu 22.04). It was found by our automated tests, not reported by users; beta.4 may be affected too.
 
 Windows continues to use the browser. The macOS app remains ad-hoc signed and is not notarized by Apple; the macOS manual GUI checklist has not been completed for beta.5. Validation is recorded separately and checks not yet run are marked **PENDING**.
 
@@ -27,7 +28,7 @@ Windows continues to use the browser. The macOS app remains ad-hoc signed and is
 
 ## Known limitations
 
-- The automated native Linux window test crashed once (Go runtime `unknown caller pc`) in a beta.5 CI run and did not reproduce in 125 local runs; the cause is not established. The native window code is unchanged from beta.4. If the app closes unexpectedly, please report it.
+- On systems with GLib 2.74–2.80 a crash of the native Linux window remains possible in a rare case (the system temporarily runs out of file descriptors and a child process exits right then). If the app closes unexpectedly, please report it.
 - Windows uses the browser; it does not provide the native Linux window.
 - The macOS manual GUI checklist has not been completed for beta.5.
 - macOS builds are ad-hoc signed, not Developer ID signed or notarized by Apple. PKG and Windows installers are unsigned unless separately signed.
@@ -49,6 +50,7 @@ Windows continues to use the browser. The macOS app remains ad-hoc signed and is
 
 - I link di anteprima con `target="_blank"` ora si aprono dalla finestra nativa Linux mantenendo confinato l'iframe di anteprima.
 - Se il processo web si arresta mentre un'altra scheda segnala bozze non salvate, la finestra nativa non si chiude più senza conferma. L'altra scheda può così salvare oppure l'utente può confermare esplicitamente la chiusura.
+- Corretto un possibile crash della finestra nativa sui sistemi con GLib meno recente (precedente alla 2.74, per esempio Ubuntu 22.04). L'hanno trovato i nostri test automatici, non è stato segnalato da utenti; può riguardare anche la beta 4.
 
 Windows continua a usare il browser. L'app macOS ha una firma ad-hoc e non è notarizzata da Apple; la checklist manuale della GUI macOS non è stata completata per la beta 5. La validazione è documentata separatamente e i controlli non ancora eseguiti sono indicati come **PENDING**.
 
@@ -64,7 +66,7 @@ Windows continua a usare il browser. L'app macOS ha una firma ad-hoc e non è no
 
 ## Limiti noti
 
-- Il test automatico della finestra nativa Linux è andato in crash una volta (runtime Go, `unknown caller pc`) in un run CI della beta 5 e non si è riprodotto in 125 esecuzioni locali; la causa non è accertata. Il codice della finestra nativa è invariato dalla beta 4. Se l'app si chiude all'improvviso, segnalalo.
+- Sui sistemi con GLib tra 2.74 e 2.80 resta possibile, in un caso raro, un crash della finestra nativa Linux (il sistema esaurisce momentaneamente i file aperti e proprio allora termina un processo figlio). Se l'app si chiude all'improvviso, segnalalo.
 - Windows usa il browser; non dispone della finestra nativa Linux.
 - La checklist manuale della GUI macOS non è stata completata per la beta 5.
 - Le build macOS hanno firma ad-hoc, non Developer ID e non notarizzazione Apple. PKG e installer Windows sono non firmati se non firmati separatamente.
